@@ -44,9 +44,10 @@ documented simplifications:
   any color can share a safe square without being captured. The one exception
   is a pawn exiting its own yard: if an opponent is parked on that start
   square, exiting onto it still captures them.
-- **Blockades**: two pawns of the same color on one square block every other
-  color from passing through or landing on it (their own color may still stack
-  further pawns there).
+- **Blockades**: two pawns on one square physically fill it — nothing can pass
+  through or land on it, not even another pawn of the same color (so a square
+  caps out at 2 pawns). The shared home square is the one exception, since
+  every finished pawn of every color piles up there.
 - **Capturing**: landing exactly on a lone opponent pawn off a safe square sends
   it back to the yard and queues a **20-pip bonus move** — a single extra move,
   usable on any one pawn, not a new roll.

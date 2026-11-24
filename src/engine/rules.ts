@@ -21,9 +21,11 @@ export function cloneState(state: GameState): GameState {
   };
 }
 
-/** abs square -> color that owns a 2+ pawn blockade there (if any). */
-function computeBlockades(state: GameState): Map<number, Color> {
-  const map = new Map<number, Color>();
+/** abs squares occupied by a 2+ pawn blockade of any color. Two pawns on one
+ *  square physically fill it — nothing can pass through or land on it,
+ *  including another pawn of the blockade's own color. */
+function computeBlockades(state: GameState): Set<number> {
+  const blocked = new Set<number>();
   for (const c of COLORS) {
     const counts = new Map<number, number>();
     for (const r of state.players[c].pawns) {
@@ -32,18 +34,16 @@ function computeBlockades(state: GameState): Map<number, Color> {
         counts.set(abs, (counts.get(abs) ?? 0) + 1);
       }
     }
-    for (const [abs, n] of counts) if (n >= 2) map.set(abs, c);
+    for (const [abs, n] of counts) if (n >= 2) blocked.add(abs);
   }
-  return map;
+  return blocked;
 }
 
-function pathClear(blockades: Map<number, Color>, mover: Color, fromR: number, toR: number): boolean {
+function pathClear(blockades: Set<number>, mover: Color, fromR: number, toR: number): boolean {
   const start = Math.max(fromR + 1, 0);
   const end = Math.min(toR, LAST_RING_R);
   for (let s = start; s <= end; s++) {
-    const abs = absSquare(mover, s);
-    const owner = blockades.get(abs);
-    if (owner && owner !== mover) return false;
+    if (blockades.has(absSquare(mover, s))) return false;
   }
   return true;
 }
@@ -80,6 +80,9 @@ export function legalPlacements(state: GameState, color: Color, die: number): Pl
       if (die !== EXIT_ROLL) return;
       const toR = 0;
       if (!pathClear(blockades, color, YARD, toR)) return;
+      // A blockade already caps out at 2 pawns — no third pawn of the same
+      // color may stack on top of it either.
+      if (ownCountAt(state, color, toR, i) >= 2) return;
       // The start square is safe from captures for every other kind of move,
       // but a pawn exiting the yard onto an opponent parked there is the one
       // exception — it still captures them.
@@ -103,6 +106,10 @@ export function legalPlacements(state: GameState, color: Color, die: number): Pl
     const toR = r + die;
     if (toR > HOME) return; // overshoot not allowed
     if (!pathClear(blockades, color, r, toR)) return;
+    // A blockade already caps out at 2 pawns — no third pawn of the same
+    // color may stack on top of it either (the shared home square is the one
+    // exception, since every finished pawn of every color piles up there).
+    if (toR < HOME && ownCountAt(state, color, toR, i) >= 2) return;
 
     let captures: PawnRef[] = [];
     if (toR <= LAST_RING_R) {

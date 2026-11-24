@@ -185,15 +185,34 @@ describe('blockades', () => {
     expect(move).toBeUndefined();
   });
 
-  it('does not block the blockade owner itself', () => {
+  it('blocks even the blockade owner itself from passing through it', () => {
     let state = createInitialState(seats);
     state.players.red.pawns[0] = 10;
     state.players.red.pawns[1] = 13;
     state.players.red.pawns[2] = 13;
-    const moves = legalPlacements(state, 'red', 3);
+    const moves = legalPlacements(state, 'red', 4); // would need to pass through its own blockade at r13
     const move = moves.find((m) => m.pawn.index === 0);
-    expect(move).toBeDefined();
-    expect(move!.to).toBe(13);
+    expect(move).toBeUndefined();
+  });
+
+  it('a square caps out at 2 pawns — not even a third of the same color may land on it', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns[0] = 10;
+    state.players.red.pawns[1] = 13;
+    state.players.red.pawns[2] = 13;
+    const moves = legalPlacements(state, 'red', 3); // would land exactly on the existing pair
+    const move = moves.find((m) => m.pawn.index === 0);
+    expect(move).toBeUndefined();
+  });
+
+  it('a third same-color pawn cannot exit the yard onto a square already holding a pair', () => {
+    let state = createInitialState(seats);
+    const startAbs = absSquare('red', 0);
+    state.players.red.pawns[1] = rToReach('red', startAbs);
+    state.players.red.pawns[2] = rToReach('red', startAbs);
+
+    const moves = legalPlacements(state, 'red', EXIT_ROLL);
+    expect(moves.find((m) => m.leavesYard)).toBeUndefined();
   });
 });
 
