@@ -1,6 +1,6 @@
 import type { GameState, Placement } from './types';
 import { YARD, HOME, CAPTURE_BONUS_PIPS, HOME_BONUS_PIPS } from './types';
-import { applyPlacement, cloneState, hasAnyLegalMove, legalPlacements, EXIT_ROLL } from './rules';
+import { applyPlacement, cloneState, hasAnyLegalMove, legalPlacements, isPawnInBlockade, EXIT_ROLL } from './rules';
 
 export type Rng = () => number;
 
@@ -41,6 +41,7 @@ function performRoll(state: GameState, rng: Rng, streakBase: number): GameState 
 
   let s = cloneState(state);
   s.lastRoll = [d1, d2];
+  s.lastBlockadeBreakTo = null; // only relevant within the roll it was set for
   s.log = pushLog(s.log, `${color} rolled [${d1}, ${d2}].`);
 
   if (isDouble && newStreak >= 3) {
@@ -150,7 +151,14 @@ export function* settleSteps(state: GameState, rng: Rng): Generator<GameState> {
  *  immediately, then animate the settling separately via settleSteps. */
 export function applyPlacementBookkeeping(state: GameState, placement: Placement): GameState {
   const wasBonusMove = state.bonusMoves.length > 0;
+  const rollWasDouble = state.lastRoll.length === 2 && state.lastRoll[0] === state.lastRoll[1];
+  // Checked against the pre-move state, before the pawn actually leaves its
+  // blockade square — see getMoveOptions' use of lastBlockadeBreakTo.
+  const brokeBlockadeThisDouble =
+    !wasBonusMove && rollWasDouble && isPawnInBlockade(state, placement.pawn.color, placement.pawn.index);
+
   let s = applyPlacement(state, placement);
+  s = { ...s, lastBlockadeBreakTo: brokeBlockadeThisDouble ? placement.to : null };
 
   if (wasBonusMove) {
     s = { ...s, bonusMoves: s.bonusMoves.slice(1) };
@@ -197,7 +205,13 @@ export function applyTurnPlacement(state: GameState, placement: Placement, rng: 
  *  but neither die does individually (e.g. [4, 1]). Getting a pawn out of the
  *  yard is itself a forcing move: whenever it's possible this impulse (via
  *  either route), it's the only thing on offer — overriding any other way the
- *  roll could otherwise be used. */
+ *  roll could otherwise be used. Failing that, rolling a double forces moving
+ *  a pawn out of one of the player's own blockades (if they have one) with
+ *  the FIRST die — with more than one blockade, any of them may be broken —
+ *  but not the second: that die is free, except it may not be used to move
+ *  the blockade's other pawn back onto the escaping pawn's new square,
+ *  immediately reforming the same blockade a few squares on, unless that's
+ *  the only legal move left for it. */
 export function getMoveOptions(state: GameState): Placement[] {
   const color = state.order[state.turnIndex];
 
@@ -231,5 +245,22 @@ export function getMoveOptions(state: GameState): Placement[] {
     seen.add(d);
     options.push(...legalPlacements(state, color, d));
   }
+
+  // Only the double's FIRST die forces a blockade break — diceQueue still
+  // has both (equal) entries untouched at that point, unlike the second die,
+  // where only one is left.
+  const isFirstDieOfDouble = state.diceQueue.length === 2 && state.diceQueue[0] === state.diceQueue[1];
+  if (isFirstDieOfDouble) {
+    const blockadeBreaks = options.filter((p) => isPawnInBlockade(state, color, p.pawn.index));
+    if (blockadeBreaks.length > 0) return blockadeBreaks;
+  }
+
+  // The second die is otherwise free, but may not immediately reform the
+  // blockade the first die just broke, unless nothing else is legal with it.
+  if (state.lastBlockadeBreakTo != null) {
+    const avoidsReform = options.filter((p) => p.to !== state.lastBlockadeBreakTo);
+    if (avoidsReform.length > 0) return avoidsReform;
+  }
+
   return options;
 }

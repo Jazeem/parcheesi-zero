@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from './game';
 import type { Rng } from './turn';
-import { startGame, applyTurnPlacement, getMoveOptions, rollForGameStart, settleSteps } from './turn';
+import { startGame, applyTurnPlacement, applyPlacementBookkeeping, getMoveOptions, rollForGameStart, settleSteps } from './turn';
 import { legalPlacements, hasAnyLegalMove, EXIT_ROLL } from './rules';
 import { COLORS, LAST_RING_R } from './types';
 import { absSquare, isSafeAbs, START_INDEX } from './board';
@@ -150,6 +150,109 @@ describe('forced yard exit', () => {
     const options = getMoveOptions(state);
     expect(options.some((o) => o.leavesYard)).toBe(false);
     expect(options.length).toBeGreaterThan(0);
+  });
+});
+
+describe('forced blockade break on doubles', () => {
+  it('forces moving a pawn out of the blockade over moving an unrelated pawn', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, 30, -1]; // pawns 0,1 form a blockade at r10; pawn 2 is free
+    state.diceQueue = [3, 3];
+    state.lastRoll = [3, 3];
+
+    const options = getMoveOptions(state);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((o) => o.pawn.index === 0 || o.pawn.index === 1)).toBe(true);
+  });
+
+  it('with two blockades, either one may be broken', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, 30, 30]; // two separate blockades
+    state.diceQueue = [4, 4];
+    state.lastRoll = [4, 4];
+
+    const options = getMoveOptions(state);
+    const indices = new Set(options.map((o) => o.pawn.index));
+    expect(indices).toEqual(new Set([0, 1, 2, 3]));
+  });
+
+  it('does not force anything on a non-double roll', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, 30, -1];
+    state.diceQueue = [3, 4]; // not a double, and no 5 to trigger the (separate) forced yard exit
+    state.lastRoll = [3, 4];
+
+    const options = getMoveOptions(state);
+    expect(options.some((o) => o.pawn.index === 2)).toBe(true); // the free pawn is still a choice
+  });
+
+  it('falls back to normal options when the blockade has no legal move of its own', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, 30, -1]; // blockade at r10, free pawn at r30
+    // Blue forms its own blockade 6 squares ahead of red's, directly blocking
+    // the only move this double offers the blockade pawns.
+    const blockAbs = absSquare('red', 13);
+    const rBlock = rToReach('blue', blockAbs);
+    state.players.blue.pawns[0] = rBlock;
+    state.players.blue.pawns[1] = rBlock;
+    state.diceQueue = [6, 6];
+    state.lastRoll = [6, 6];
+
+    const options = getMoveOptions(state);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options.every((o) => o.pawn.index === 2)).toBe(true);
+  });
+
+  it('does not force breaking a blockade with the second die — only the first is forced', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, 30, -1]; // blockade at r10, free pawn at r30
+    state.diceQueue = [3, 3];
+    state.lastRoll = [3, 3];
+
+    const firstMove = getMoveOptions(state).find((o) => o.pawn.index === 0)!; // forced: r10 -> r13
+    const afterFirst = applyPlacementBookkeeping(state, firstMove);
+
+    const secondOptions = getMoveOptions(afterFirst);
+    expect(secondOptions.some((o) => o.pawn.index === 2)).toBe(true); // the free pawn is a choice again
+  });
+
+  it('does not let the second die immediately reform the blockade the first die just broke', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, 30, -1]; // blockade at r10, free pawn at r30
+    state.diceQueue = [3, 3];
+    state.lastRoll = [3, 3];
+
+    const firstMove = getMoveOptions(state).find((o) => o.pawn.index === 0)!; // r10 -> r13
+    const afterFirst = applyPlacementBookkeeping(state, firstMove);
+    expect(afterFirst.lastBlockadeBreakTo).toBe(13);
+
+    const secondOptions = getMoveOptions(afterFirst);
+    // Moving pawn 1 (still at r10) by the same die-3 would land it exactly
+    // back on pawn 0's new square (r13), reforming the blockade — forbidden
+    // while another legal move (the free pawn, or pawn 0 moving again) exists.
+    expect(secondOptions.some((o) => o.to === 13)).toBe(false);
+    expect(secondOptions.length).toBeGreaterThan(0);
+  });
+
+  it('allows reforming the blockade on the second die when that is the only legal move left', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, -1, -1]; // nothing else can move with a 3
+    // Blue forms a blockade 3 squares past where pawn 0 lands, so it can't
+    // move again either — leaving the reform as the only legal second move.
+    const blockAbs = absSquare('red', 16);
+    const rBlock = rToReach('blue', blockAbs);
+    state.players.blue.pawns[0] = rBlock;
+    state.players.blue.pawns[1] = rBlock;
+    state.diceQueue = [3, 3];
+    state.lastRoll = [3, 3];
+
+    const firstMove = getMoveOptions(state).find((o) => o.pawn.index === 0)!;
+    const afterFirst = applyPlacementBookkeeping(state, firstMove);
+
+    const secondOptions = getMoveOptions(afterFirst);
+    expect(secondOptions).toHaveLength(1);
+    expect(secondOptions[0].pawn.index).toBe(1);
+    expect(secondOptions[0].to).toBe(13); // the only legal move: rejoining pawn 0
   });
 });
 

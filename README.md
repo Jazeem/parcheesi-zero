@@ -53,7 +53,16 @@ documented simplifications:
 - **Blockades**: two pawns on one square physically fill it — nothing can pass
   through or land on it, not even another pawn of the same color (so a square
   caps out at 2 pawns). The shared home square is the one exception, since
-  every finished pawn of every color piles up there.
+  every finished pawn of every color piles up there. Rolling a **double** is
+  a forcing move for a player with a blockade of their own, but only for the
+  **first** of the two dice: they must move a pawn out of it, breaking it up,
+  rather than moving a pawn that isn't part of one (with two blockades,
+  either one may be broken). This only applies when the forced yard-exit
+  above doesn't already take priority, and only when the blockade actually
+  has a legal move to make with the roll. The second die is then free to use
+  on anything — except it may not move the blockade's other pawn right back
+  onto the square the first pawn just escaped to, immediately reforming the
+  same blockade a few squares on, unless that's the only legal move left for it.
 - **Capturing**: landing exactly on a lone opponent pawn off a safe square sends
   it back to the yard and queues a **20-pip bonus move** — a single extra move,
   usable on any one pawn, not a new roll.

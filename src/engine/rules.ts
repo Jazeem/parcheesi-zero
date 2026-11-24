@@ -170,3 +170,11 @@ export function hasAnyLegalMove(state: GameState, color: Color, dice: number[]):
 export function isHomeColumn(r: number): boolean {
   return r >= HOME_ENTRANCE && r < HOME;
 }
+
+/** Whether this pawn currently sits on a ring square shared with another of
+ *  its own color — i.e. is one half of one of `color`'s own blockades. */
+export function isPawnInBlockade(state: GameState, color: Color, index: number): boolean {
+  const r = state.players[color].pawns[index];
+  if (r < 0 || r > LAST_RING_R) return false;
+  return ownCountAt(state, color, r, index) >= 1;
+}

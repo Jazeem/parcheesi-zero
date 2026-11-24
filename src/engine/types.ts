@@ -36,6 +36,12 @@ export interface GameState {
    *  single forced move applicable to any one pawn. These must be used, in
    *  order, before any leftover die from the current roll. */
   bonusMoves: number[];
+  /** Set right after a double's first die breaks one of the mover's own
+   *  blockades, to the `to` the escaping pawn landed on — the second die may
+   *  not be used to move the blockade's other pawn back onto this same
+   *  square (immediately reforming it), unless that's the only legal move.
+   *  Cleared on every new roll and every other kind of move. */
+  lastBlockadeBreakTo: number | null;
   winner: Color | null;
   log: string[];
 }

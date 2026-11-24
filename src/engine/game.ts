@@ -26,6 +26,7 @@ export function createInitialState(seats: SeatConfig[]): GameState {
     lastRoll: [],
     doubleStreak: 0,
     bonusMoves: [],
+    lastBlockadeBreakTo: null,
     winner: null,
     log: [],
   };
