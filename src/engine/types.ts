@@ -1,4 +1,7 @@
-export const COLORS = ['red', 'blue', 'yellow', 'green'] as const;
+// Turn order follows this array's order (see app.ts's seats/order construction),
+// and goes counterclockwise around the board: red (bottom-left) -> green
+// (bottom-right) -> yellow (top-right) -> blue (top-left) -> red.
+export const COLORS = ['red', 'green', 'yellow', 'blue'] as const;
 export type Color = (typeof COLORS)[number];
 
 /** Pawn progress value.

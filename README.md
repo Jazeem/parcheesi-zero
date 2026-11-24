@@ -17,6 +17,10 @@ Pick a controller (You / Superhuman AI / Heuristic bot / Random bot) for each of
 four seats and click **New Game**. As the human player, click a highlighted pawn, then
 click one of its highlighted destination squares to move it.
 
+If a roll (or a bonus move) can't be used by anything, play pauses for ~2 seconds
+on that forfeit before moving on, so a chain of "nobody can move" turns is easy to
+follow instead of jumping straight to wherever it happens to land.
+
 ## Rules implemented
 
 This engine follows standard Hasbro-style Parcheesi, with a couple of explicit,

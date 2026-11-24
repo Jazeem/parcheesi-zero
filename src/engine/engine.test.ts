@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from './game';
 import type { Rng } from './turn';
-import { startGame, applyTurnPlacement, getMoveOptions } from './turn';
-import { legalPlacements } from './rules';
+import { startGame, applyTurnPlacement, getMoveOptions, rollForGameStart, settleSteps } from './turn';
+import { legalPlacements, hasAnyLegalMove } from './rules';
 import { COLORS, LAST_RING_R } from './types';
 import { absSquare, isSafeAbs, START_INDEX } from './board';
 
@@ -40,6 +40,16 @@ const seats = [
   { color: 'green' as const, controller: 'ai' as const },
 ];
 
+describe('turn order', () => {
+  it('goes counterclockwise around the board: red -> green -> yellow -> blue', () => {
+    // Quadrants: red=bottom-left, green=bottom-right, yellow=top-right,
+    // blue=top-left (see layout.ts's YARD_QUADRANT) — this sequence visits
+    // them counterclockwise. The production app builds a game's seat order
+    // directly from COLORS, so this is also the live turn order.
+    expect(COLORS).toEqual(['red', 'green', 'yellow', 'blue']);
+  });
+});
+
 describe('board geometry', () => {
   it('spaces every color\'s start 17 apart around the ring, and marks each safe', () => {
     const values = COLORS.map((c) => START_INDEX[c]).sort((a, b) => a - b);
@@ -68,6 +78,23 @@ describe('exit rules', () => {
     const withFive = legalPlacements({ ...state, diceQueue: [5, 4] }, 'red', 5);
     expect(withFive).toHaveLength(4); // any of the 4 yard pawns can come out
     expect(withFive[0].to).toBe(0);
+  });
+
+  it('a roll that sums to 5 counts as a legal move even if neither die is a 5', () => {
+    // All pawns in the yard; neither 4 nor 1 alone can exit anything, but
+    // their sum (5) can — hasAnyLegalMove must agree with legalPlacements(sum)
+    // or a perfectly playable roll like this gets wrongly forfeited.
+    const state = createInitialState(seats);
+    expect(legalPlacements(state, 'red', 4)).toHaveLength(0);
+    expect(legalPlacements(state, 'red', 1)).toHaveLength(0);
+    expect(legalPlacements(state, 'red', 5)).toHaveLength(4); // the sum, used directly
+    expect(hasAnyLegalMove(state, 'red', [4, 1])).toBe(true);
+
+    const rng = scriptedRng([[4, 1]]);
+    const started = startGame(state, rng);
+    expect(started.order[started.turnIndex]).toBe('red'); // not forfeited to blue
+    expect(started.diceQueue).toEqual([4, 1]);
+    expect(started.log).toHaveLength(0);
   });
 });
 
@@ -126,6 +153,69 @@ describe('blockades', () => {
     const move = moves.find((m) => m.pawn.index === 0);
     expect(move).toBeDefined();
     expect(move!.to).toBe(13);
+  });
+});
+
+describe('starting a new game', () => {
+  it('red always gets the first roll, and a genuinely unusable first roll forfeits to the next player normally', () => {
+    const state = createInitialState(seats);
+    // Red's roll ([2,4]: not a double, no 5, sum isn't 5 either, all pawns in
+    // the yard) has no legal move at all, so it should forfeit to blue —
+    // exactly like any other turn — not keep re-rolling for red.
+    const rng = scriptedRng([
+      [2, 4],
+      [5, 3],
+    ]);
+    const started = startGame(state, rng);
+    expect(started.order[started.turnIndex]).toBe('blue');
+    expect(started.diceQueue).toEqual([5, 3]);
+    // The forfeit is visible in the log, not silent.
+    expect(started.log.some((entry) => entry.includes('red') && entry.includes('no legal move'))).toBe(true);
+  });
+
+  it('a double with no legal move still grants red another roll before forfeiting to the next player', () => {
+    const state = createInitialState(seats);
+    // [2,2] is unusable (needs a 5 to exit the yard) but is itself a double,
+    // so the "doubles grant another roll" rule applies even though the
+    // double couldn't be used — red rolls again rather than forfeiting.
+    const rng = scriptedRng([
+      [2, 2],
+      [5, 3],
+    ]);
+    const started = startGame(state, rng);
+    expect(started.order[started.turnIndex]).toBe('red');
+    expect(started.diceQueue).toEqual([5, 3]);
+  });
+});
+
+describe('settleSteps (stepwise settling, for UI animation)', () => {
+  it('yields one intermediate step per forfeit, then the same final state as startGame', () => {
+    // Two scripts with identical values: one consumed straight through by
+    // startGame, one split across rollForGameStart + settleSteps using the
+    // SAME rng instance across both calls (so it consumes the same sequence).
+    const expected = startGame(createInitialState(seats), scriptedRng([[2, 4], [5, 3]]));
+
+    const rng = scriptedRng([[2, 4], [5, 3]]);
+    const rolled = rollForGameStart(createInitialState(seats), rng);
+    const steps = [...settleSteps(rolled, rng)];
+
+    // One forfeit (red's [2,4]) means exactly one intermediate step plus the final one.
+    expect(steps).toHaveLength(2);
+    expect(steps[0].order[steps[0].turnIndex]).toBe('red');
+    expect(steps[0].diceQueue).toEqual([]); // forfeited already
+    expect(steps[0].log.length).toBeGreaterThan(rolled.log.length); // the forfeit was logged
+
+    const final = steps[steps.length - 1];
+    expect(final).toEqual(expected);
+  });
+
+  it('yields exactly one step (the final one) when nothing needs to be forfeited', () => {
+    const state = createInitialState(seats);
+    // [5,3]: red has an immediate legal move (exit via the 5) — no forfeiting at all.
+    const rolled = rollForGameStart(state, scriptedRng([[5, 3]]));
+    const steps = [...settleSteps(rolled, scriptedRng([]))];
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toEqual(rolled);
   });
 });
 

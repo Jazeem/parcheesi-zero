@@ -20,6 +20,7 @@ function makeDom() {
     statusContainer: document.querySelector<HTMLDivElement>('#status')!,
     diceContainer: document.querySelector<HTMLDivElement>('#dice')!,
     newGameButton: document.querySelector<HTMLButtonElement>('#new-game')!,
+    forfeitPauseMs: 0, // keep tests fast/deterministic; production defaults to 2000
     seatSelects: {
       red: document.querySelector<HTMLSelectElement>('#seat-red')!,
       blue: document.querySelector<HTMLSelectElement>('#seat-blue')!,
@@ -30,9 +31,10 @@ function makeDom() {
 }
 
 describe('App DOM wiring', () => {
-  it('builds the full board with expected element counts', () => {
+  it('builds the full board with expected element counts', async () => {
     const opts = makeDom();
-    new App(opts);
+    const app = new App(opts);
+    await app.whenIdle(); // drain the opening roll's settling before the test ends
 
     const board = opts.boardContainer.querySelector('.board')!;
     expect(board).toBeTruthy();
@@ -45,17 +47,20 @@ describe('App DOM wiring', () => {
     expect(board.querySelectorAll('.ring-cell.safe').length).toBe(12);
   });
 
-  it('shows dice and a status line once the game starts', () => {
+  it('shows dice and a status line once the game starts', async () => {
     const opts = makeDom();
-    new App(opts);
+    const app = new App(opts);
+    await app.whenIdle();
     expect(opts.statusContainer.textContent).toBeTruthy();
-    // lastRoll should be populated by startGame before the first render.
+    // lastRoll should be populated by the opening roll before the first render.
     expect(opts.diceContainer.children.length).toBeGreaterThan(0);
   });
 
-  it('lets a human pawn with a single legal move be clicked and applied', () => {
+  it('lets a human pawn with a single legal move be clicked and applied', async () => {
     const opts = makeDom();
     const app = new App(opts);
+    await app.whenIdle(); // let the real opening roll/settling finish first
+
     // Force a known state: human (red) has one pawn option via a single die.
     (app as any).state = {
       ...(app as any).state,
@@ -78,22 +83,66 @@ describe('App DOM wiring', () => {
 
     const state = (app as any).state;
     expect(state.players.red.pawns[0]).toBe(0);
+
+    await app.whenIdle(); // drain whatever settling the forced move triggered
   });
 
-  it('new game button resets the board without throwing', () => {
+  it('new game button resets the board without throwing', async () => {
     const opts = makeDom();
     const app = new App(opts);
+    await app.whenIdle();
     expect(() => app.newGame()).not.toThrow();
+    await app.whenIdle();
   });
 
-  it('new game clears the move log from the previous game', () => {
+  it('new game clears the move log from the previous game', async () => {
     const opts = makeDom();
     const app = new App(opts);
-    (app as any).log('a leftover move from the previous game');
-    expect(opts.logContainer.childElementCount).toBeGreaterThan(0);
+    await app.whenIdle();
+    const marker = 'a leftover move from the previous game';
+    (app as any).log(marker);
+    expect(opts.logContainer.textContent).toContain(marker);
 
     app.newGame();
+    await app.whenIdle();
 
-    expect(opts.logContainer.childElementCount).toBe(0);
+    // The marker must be gone — though the new game may legitimately have
+    // logged its own entries already (e.g. a forfeited opening roll).
+    expect(opts.logContainer.textContent).not.toContain(marker);
+  });
+
+  it('surfaces new engine-log entries (e.g. a forfeited turn) exactly once', async () => {
+    const opts = makeDom();
+    const app = new App(opts);
+    await app.whenIdle();
+    const before = opts.logContainer.childElementCount;
+
+    (app as any).state = { ...(app as any).state, log: [...(app as any).state.log, 'red rolled [2, 4] with no legal move — turn passes.'] };
+    (app as any).flushEngineLog();
+
+    expect(opts.logContainer.childElementCount).toBe(before + 1);
+    expect(opts.logContainer.textContent).toContain('no legal move');
+
+    // Calling it again with no new entries must not duplicate the message.
+    (app as any).flushEngineLog();
+    expect(opts.logContainer.childElementCount).toBe(before + 1);
+  });
+
+  it('highlights the yard of whoever\'s turn it is, and moves the highlight when the turn changes', async () => {
+    const opts = makeDom();
+    const app = new App(opts);
+    await app.whenIdle();
+
+    (app as any).state = { ...(app as any).state, order: ['red', 'blue', 'yellow', 'green'], turnIndex: 0, winner: null };
+    (app as any).render();
+    const board = opts.boardContainer.querySelector('.board')!;
+    expect(board.querySelector('.yard-red')!.classList.contains('active-turn')).toBe(true);
+    expect(board.querySelector('.yard-blue')!.classList.contains('active-turn')).toBe(false);
+
+    // Simulate the turn moving on (e.g. red's turn was forfeited mid-animation).
+    (app as any).state = { ...(app as any).state, turnIndex: 1 };
+    (app as any).render();
+    expect(board.querySelector('.yard-red')!.classList.contains('active-turn')).toBe(false);
+    expect(board.querySelector('.yard-blue')!.classList.contains('active-turn')).toBe(true);
   });
 });

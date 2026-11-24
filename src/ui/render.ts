@@ -18,6 +18,10 @@ export interface BoardHandles {
   highlightDestination: (cell: Cell, on: boolean) => void;
   clearDestinationHighlights: () => void;
   setCellClickHandler: (handler: (cell: Cell) => void) => void;
+  /** Highlights the yard of whichever color's turn it currently is, so the
+   *  turn moving from player to player (including through forfeited ones) is
+   *  easy to see at a glance. Pass null to clear it (e.g. game over). */
+  setActiveYard: (color: Color | null) => void;
 }
 
 function gridStyle(row: number, col: number, rowSpan = 1, colSpan = 1): string {
@@ -43,12 +47,14 @@ export function buildBoard(
   board.className = 'board';
   board.style.setProperty('--grid', String(GRID));
 
+  const yardEls: Record<Color, HTMLDivElement> = {} as Record<Color, HTMLDivElement>;
   for (const c of COLORS) {
     const box = YARD_BOX[c];
     const yard = document.createElement('div');
     yard.className = `yard yard-${c}`;
     yard.style.cssText = gridStyle(box.row, box.col, box.size, box.size);
     board.appendChild(yard);
+    yardEls[c] = yard;
   }
 
   const hub = document.createElement('div');
@@ -127,7 +133,27 @@ export function buildBoard(
   function setPawnPosition(color: Color, index: number, r: number) {
     const cell = cellFor(color, r, index);
     const el = pawnEls[color][index].el;
-    el.style.cssText = gridStyle(cell.row, cell.col);
+
+    // grid-row/grid-column aren't continuously interpolable, so a plain CSS
+    // transition on them never actually animates — the pawn just teleports.
+    // Fake a real slide with the FLIP technique instead: capture where the
+    // pawn visually is before moving it, jump it to the new grid cell, then
+    // use a transform to make it LOOK like it never left its old spot, and
+    // finally clear that transform so the transition animates it sliding in.
+    const before = el.getBoundingClientRect();
+    el.style.gridRow = `${cell.row + 1} / span 1`;
+    el.style.gridColumn = `${cell.col + 1} / span 1`;
+    const after = el.getBoundingClientRect();
+    const dx = before.left - after.left;
+    const dy = before.top - after.top;
+
+    if (dx !== 0 || dy !== 0) {
+      el.style.transition = 'none';
+      el.style.transform = `translate(${dx}px, ${dy}px)`;
+      void el.offsetWidth; // force a reflow so the jump above is committed before animating away
+      el.style.transition = '';
+      el.style.transform = '';
+    }
   }
 
   function setPawnMovable(color: Color, index: number, movable: boolean) {
@@ -155,6 +181,12 @@ export function buildBoard(
     board.querySelectorAll('.highlight-dest').forEach((el) => el.classList.remove('highlight-dest'));
   }
 
+  function setActiveYard(color: Color | null) {
+    for (const c of COLORS) {
+      yardEls[c].classList.toggle('active-turn', c === color);
+    }
+  }
+
   let cellClickHandler: ((cell: Cell) => void) | null = null;
   board.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
@@ -177,5 +209,6 @@ export function buildBoard(
     highlightDestination,
     clearDestinationHighlights,
     setCellClickHandler,
+    setActiveYard,
   };
 }

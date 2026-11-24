@@ -1,7 +1,12 @@
 import type { Color, Controller, GameState, Placement } from '../engine/types';
 import { COLORS } from '../engine/types';
 import { createInitialState, currentColor } from '../engine/game';
-import { startGame, applyTurnPlacement, getMoveOptions } from '../engine/turn';
+import {
+  rollForGameStart,
+  applyPlacementBookkeeping,
+  settleSteps,
+  getMoveOptions,
+} from '../engine/turn';
 import { randomPolicy, heuristicPolicy } from '../ai/bots';
 import { requestAiMove } from '../ai/client';
 import type { BoardHandles } from './render';
@@ -18,10 +23,18 @@ export interface AppOptions {
   diceContainer: HTMLElement;
   newGameButton: HTMLButtonElement;
   seatSelects: Partial<Record<Color, HTMLSelectElement>>;
+  /** How long to pause on a forfeited turn/bonus move so it's easy to follow,
+   *  instead of the whole chain resolving instantly. Defaults to 2s; tests
+   *  override this to 0 so they stay fast and deterministic. */
+  forfeitPauseMs?: number;
 }
 
 function browserRng() {
   return Math.random();
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export class App {
@@ -31,15 +44,33 @@ export class App {
   private pendingOptions: Placement[] = [];
   private aiThinking = false;
   private opts: AppOptions;
+  /** How many of state.log's entries have already been shown in the DOM log. */
+  private shownLogCount = 0;
+  /** Bumped by every new top-level action (new game, a placement) so a stale
+   *  in-flight animation or AI timeout from a superseded flow can detect it's
+   *  no longer current and stop touching state. */
+  private generation = 0;
+  /** The currently in-flight settleAnimated() call, if any — awaiting this
+   *  (via whenIdle()) lets a caller (tests, mainly) know all pending DOM
+   *  updates and timers from it have finished. */
+  private pendingSettle: Promise<void> = Promise.resolve();
 
   constructor(opts: AppOptions) {
     this.opts = opts;
     this.board = buildBoard(opts.boardContainer, (c, i) => this.onPawnClick(c, i));
     this.board.setCellClickHandler((cell) => this.onCellClick(cell));
-    this.state = this.freshState();
     opts.newGameButton.addEventListener('click', () => this.newGame());
+    this.state = this.rolledFreshState();
+    this.flushEngineLog();
     this.render();
-    this.maybeRunAiTurn();
+    this.pendingSettle = this.settleAnimated(this.state);
+  }
+
+  /** Resolves once any in-flight settling (forfeited turns being animated
+   *  through) has finished. Mainly for tests, so they don't leave a pending
+   *  timer running past the test's lifetime. */
+  async whenIdle(): Promise<void> {
+    await this.pendingSettle;
   }
 
   private seatControllers(): Record<Color, Controller> {
@@ -51,20 +82,25 @@ export class App {
     return out;
   }
 
-  private freshState(): GameState {
+  /** Builds a fresh game and performs just the very first roll — settling
+   *  toward an actionable player happens separately, animated. */
+  private rolledFreshState(): GameState {
     const controllers = this.seatControllers();
     const seats = COLORS.map((c) => ({ color: c, controller: controllers[c] }));
-    return startGame(createInitialState(seats), browserRng);
+    return rollForGameStart(createInitialState(seats), browserRng);
   }
 
   newGame() {
+    this.generation++;
     this.selectedPawn = null;
     this.pendingOptions = [];
     this.aiThinking = false;
     this.opts.logContainer.innerHTML = '';
-    this.state = this.freshState();
+    this.shownLogCount = 0;
+    this.state = this.rolledFreshState();
+    this.flushEngineLog();
     this.render();
-    this.maybeRunAiTurn();
+    this.pendingSettle = this.settleAnimated(this.state);
   }
 
   private log(msg: string) {
@@ -77,10 +113,47 @@ export class App {
     }
   }
 
+  /** Surfaces any new entries the engine appended to state.log (e.g. forfeited
+   *  turns while settling to the next actionable player) that the DOM log
+   *  doesn't know about yet — including ones that happened before the very
+   *  first move of a new game, like red failing to roll a usable hand. */
+  private flushEngineLog() {
+    for (let i = this.shownLogCount; i < this.state.log.length; i++) {
+      this.log(this.state.log[i]);
+    }
+    this.shownLogCount = this.state.log.length;
+  }
+
+  /** Steps through settling one forfeit at a time, rendering and pausing
+   *  briefly whenever a turn or bonus move was actually forfeited, so it's
+   *  easy to follow why play moved on — instead of jumping straight to
+   *  wherever a chain of forfeits happens to land. Bails out immediately if
+   *  a newer game/placement has superseded this one. */
+  private async settleAnimated(fromState: GameState): Promise<void> {
+    const myGeneration = this.generation;
+    const pauseMs = this.opts.forfeitPauseMs ?? 2000;
+    let prevLogLength = fromState.log.length;
+
+    for (const step of settleSteps(fromState, browserRng)) {
+      if (this.generation !== myGeneration) return;
+      this.state = step;
+      this.flushEngineLog();
+      this.render();
+
+      const forfeited = step.log.length > prevLogLength;
+      prevLogLength = step.log.length;
+      if (forfeited) await sleep(pauseMs);
+      if (this.generation !== myGeneration) return;
+    }
+
+    this.maybeRunAiTurn();
+  }
+
   private render() {
     for (const c of COLORS) {
       this.state.players[c].pawns.forEach((r, i) => this.board.setPawnPosition(c, i, r));
     }
+    this.board.setActiveYard(this.state.winner ? null : currentColor(this.state));
     this.renderDice();
     this.renderStatus();
     this.renderSelectable();
@@ -122,9 +195,10 @@ export class App {
     }
     const color = currentColor(this.state);
     const controller = this.state.players[color].controller;
+    const hasPendingDecision = this.state.bonusMoves.length > 0 || this.state.diceQueue.length > 0;
     el.textContent = this.aiThinking
       ? `${COLOR_LABEL[color]} is thinking...`
-      : controller === 'human'
+      : controller === 'human' && hasPendingDecision
         ? `Your turn (${COLOR_LABEL[color]}) — pick a pawn`
         : `${COLOR_LABEL[color]}'s turn`;
     el.className = `status turn-${color}`;
@@ -136,7 +210,7 @@ export class App {
     if (this.state.winner || this.aiThinking) return;
     const color = currentColor(this.state);
     if (this.state.players[color].controller !== 'human') return;
-    if (this.state.diceQueue.length === 0) return;
+    if (this.state.diceQueue.length === 0 && this.state.bonusMoves.length === 0) return;
 
     const options = getMoveOptions(this.state);
     const movable = new Set(options.map((o) => o.pawn.index));
@@ -196,12 +270,16 @@ export class App {
   }
 
   private applyPlacement(placement: Placement) {
+    this.generation++;
     this.selectedPawn = null;
     this.pendingOptions = [];
-    this.state = applyTurnPlacement(this.state, placement, browserRng);
+    const afterMove = applyPlacementBookkeeping(this.state, placement);
+    this.state = afterMove;
     this.log(this.describe(placement));
+    this.flushEngineLog();
     this.render();
-    this.maybeRunAiTurn();
+    if (afterMove.winner) return;
+    this.pendingSettle = this.settleAnimated(afterMove);
   }
 
   private describe(p: Placement): string {
@@ -226,11 +304,13 @@ export class App {
       this.renderSelectable();
       return;
     }
+    const myGeneration = this.generation;
     this.aiThinking = true;
     this.renderStatus();
     this.renderSelectable();
 
     setTimeout(async () => {
+      if (this.generation !== myGeneration) return;
       const options = getMoveOptions(this.state);
       let placement: Placement;
       if (controller === 'random') {
@@ -240,11 +320,16 @@ export class App {
       } else {
         placement = await requestAiMove(this.state);
       }
-      this.state = applyTurnPlacement(this.state, placement, browserRng);
+      if (this.generation !== myGeneration) return;
+
+      const afterMove = applyPlacementBookkeeping(this.state, placement);
+      this.state = afterMove;
       this.log(this.describe(placement));
+      this.flushEngineLog();
       this.aiThinking = false;
       this.render();
-      this.maybeRunAiTurn();
+      if (afterMove.winner) return;
+      this.pendingSettle = this.settleAnimated(afterMove);
     }, 150);
   }
 }

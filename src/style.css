@@ -176,6 +176,7 @@ body {
 .yard {
   border-radius: 14px;
   opacity: 0.55;
+  transition: opacity 0.2s ease;
 }
 .yard-red {
   background: var(--red-dim);
@@ -188,6 +189,25 @@ body {
 }
 .yard-green {
   background: var(--green-dim);
+}
+
+/* Highlights whichever color's turn it currently is, so the turn visibly
+   moves from yard to yard — including through forfeited turns. No box-shadow:
+   yards sit at the board's corners, so an outward glow gets clipped by the
+   board's own edge on two sides and looks broken. */
+.yard.active-turn {
+  opacity: 1;
+  animation: yard-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes yard-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.35);
+  }
 }
 
 .slot-marker {
@@ -212,10 +232,9 @@ body {
   margin: 12%;
   border-radius: 50%;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
-  transition:
-    grid-row 0.3s ease,
-    grid-column 0.3s ease,
-    transform 0.15s ease;
+  /* grid-row/grid-column can't be transitioned (not interpolable) — the
+     actual slide is faked in JS via a transform; this is what animates it. */
+  transition: transform 0.3s ease;
   z-index: 2;
   border: 2px solid rgba(255, 255, 255, 0.8);
 }

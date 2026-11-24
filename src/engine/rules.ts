@@ -135,8 +135,15 @@ export function applyPlacement(state: GameState, placement: Placement): GameStat
   return next;
 }
 
+/** Whether `color` can legally use any of `dice` this impulse — checking each
+ *  individual value AND (if there are exactly two) their combined sum, since
+ *  getMoveOptions offers that as a move too. Must stay in lockstep with
+ *  getMoveOptions, or a roll usable only via the sum (e.g. [4,1] for a yard
+ *  exit) would be wrongly forfeited as having "no legal move". */
 export function hasAnyLegalMove(state: GameState, color: Color, dice: number[]): boolean {
-  return dice.some((d) => legalPlacements(state, color, d).length > 0);
+  if (dice.some((d) => legalPlacements(state, color, d).length > 0)) return true;
+  if (dice.length === 2 && legalPlacements(state, color, dice[0] + dice[1]).length > 0) return true;
+  return false;
 }
 
 export function isHomeColumn(r: number): boolean {
