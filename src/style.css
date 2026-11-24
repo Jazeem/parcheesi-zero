@@ -287,23 +287,32 @@ body {
   text-align: center;
 }
 
-.dice {
+/* Positioned over whichever yard is active (see render.ts's setActiveYard) —
+   shows the current roll/remaining dice/bonus moves right where the turn is,
+   instead of in a separate sidebar box. */
+.dice-overlay {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  min-height: 34px;
+  gap: 3px;
+  padding: 2px;
+  z-index: 3;
+  pointer-events: none;
 }
 
 .die {
-  width: 32px;
-  height: 32px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
+  font-size: 13px;
   border: 1px solid var(--border);
   background: var(--panel);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
 .die-used {
@@ -315,7 +324,7 @@ body {
   background: var(--yellow-dim);
   border-color: var(--yellow);
   color: var(--yellow);
-  font-size: 13px;
+  font-size: 11px;
 }
 
 .sidebar h2 {

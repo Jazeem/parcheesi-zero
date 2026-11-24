@@ -7,7 +7,6 @@ function makeDom() {
     <div id="board-container"></div>
     <div id="log"></div>
     <div id="status"></div>
-    <div id="dice"></div>
     <button id="new-game"></button>
     <select id="seat-red"><option value="human" selected>Human</option></select>
     <select id="seat-blue"><option value="human" selected>Human</option></select>
@@ -18,7 +17,6 @@ function makeDom() {
     boardContainer: document.querySelector<HTMLDivElement>('#board-container')!,
     logContainer: document.querySelector<HTMLDivElement>('#log')!,
     statusContainer: document.querySelector<HTMLDivElement>('#status')!,
-    diceContainer: document.querySelector<HTMLDivElement>('#dice')!,
     newGameButton: document.querySelector<HTMLButtonElement>('#new-game')!,
     forfeitPauseMs: 0, // keep tests fast/deterministic; production defaults to 2000
     seatSelects: {
@@ -47,13 +45,16 @@ describe('App DOM wiring', () => {
     expect(board.querySelectorAll('.ring-cell.safe').length).toBe(12);
   });
 
-  it('shows dice and a status line once the game starts', async () => {
+  it('shows dice (in the active yard\'s overlay) and a status line once the game starts', async () => {
     const opts = makeDom();
     const app = new App(opts);
     await app.whenIdle();
     expect(opts.statusContainer.textContent).toBeTruthy();
-    // lastRoll should be populated by the opening roll before the first render.
-    expect(opts.diceContainer.children.length).toBeGreaterThan(0);
+    // lastRoll should be populated by the opening roll before the first render,
+    // and the overlay should be sitting over whoever's turn it is.
+    const overlay = (app as any).board.diceOverlayEl as HTMLDivElement;
+    expect(overlay.hidden).toBe(false);
+    expect(overlay.children.length).toBeGreaterThan(0);
   });
 
   it('lets a human pawn with a single legal move be clicked and applied', async () => {

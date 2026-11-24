@@ -20,7 +20,6 @@ export interface AppOptions {
   boardContainer: HTMLElement;
   logContainer: HTMLElement;
   statusContainer: HTMLElement;
-  diceContainer: HTMLElement;
   newGameButton: HTMLButtonElement;
   seatSelects: Partial<Record<Color, HTMLSelectElement>>;
   /** How long to pause on a forfeited turn/bonus move so it's easy to follow,
@@ -160,7 +159,8 @@ export class App {
   }
 
   private renderDice() {
-    this.opts.diceContainer.innerHTML = '';
+    const overlay = this.board.diceOverlayEl;
+    overlay.innerHTML = '';
 
     // Show each rolled die once, dimmed once it's been used (no longer in the queue).
     const remaining = [...this.state.diceQueue];
@@ -172,7 +172,7 @@ export class App {
       die.className = used ? 'die die-used' : 'die';
       die.title = used ? 'already used' : 'still available';
       die.textContent = String(d);
-      this.opts.diceContainer.appendChild(die);
+      overlay.appendChild(die);
     }
 
     // A pending bonus move (from a capture or reaching home) must be played
@@ -182,7 +182,7 @@ export class App {
       chip.className = 'die bonus-chip';
       chip.title = 'bonus move — must be played next';
       chip.textContent = `+${bonus}`;
-      this.opts.diceContainer.appendChild(chip);
+      overlay.appendChild(chip);
     }
   }
 

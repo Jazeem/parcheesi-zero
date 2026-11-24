@@ -18,10 +18,15 @@ export interface BoardHandles {
   highlightDestination: (cell: Cell, on: boolean) => void;
   clearDestinationHighlights: () => void;
   setCellClickHandler: (handler: (cell: Cell) => void) => void;
-  /** Highlights the yard of whichever color's turn it currently is, so the
-   *  turn moving from player to player (including through forfeited ones) is
-   *  easy to see at a glance. Pass null to clear it (e.g. game over). */
+  /** Highlights the yard of whichever color's turn it currently is (and moves
+   *  the dice overlay there — see diceOverlayEl), so the turn moving from
+   *  player to player (including through forfeited ones) is easy to see at a
+   *  glance. Pass null to clear it (e.g. game over). */
   setActiveYard: (color: Color | null) => void;
+  /** Container positioned over whichever yard is active; the caller fills in
+   *  its children (dice, bonus chips) directly. Hidden when there's no active
+   *  color (see setActiveYard). */
+  diceOverlayEl: HTMLDivElement;
 }
 
 function gridStyle(row: number, col: number, rowSpan = 1, colSpan = 1): string {
@@ -61,6 +66,13 @@ export function buildBoard(
   hub.className = 'hub';
   hub.style.cssText = gridStyle(8, 8, 3, 3);
   board.appendChild(hub);
+
+  // Positioned over whichever yard is active (see setActiveYard); hidden via
+  // the `hidden` attribute when nobody's turn is current.
+  const diceOverlayEl = document.createElement('div');
+  diceOverlayEl.className = 'dice-overlay';
+  diceOverlayEl.hidden = true;
+  board.appendChild(diceOverlayEl);
 
   RING.forEach((cell, abs) => {
     const div = document.createElement('div');
@@ -185,6 +197,16 @@ export function buildBoard(
     for (const c of COLORS) {
       yardEls[c].classList.toggle('active-turn', c === color);
     }
+    if (color === null) {
+      diceOverlayEl.hidden = true;
+      return;
+    }
+    const box = YARD_BOX[color];
+    const colSpan = 4;
+    const colOffset = Math.floor((box.size - colSpan) / 2);
+    diceOverlayEl.className = `dice-overlay dice-overlay-${color}`;
+    diceOverlayEl.style.cssText = gridStyle(box.row, box.col + colOffset, 2, colSpan);
+    diceOverlayEl.hidden = false;
   }
 
   let cellClickHandler: ((cell: Cell) => void) | null = null;
@@ -210,5 +232,6 @@ export function buildBoard(
     clearDestinationHighlights,
     setCellClickHandler,
     setActiveYard,
+    diceOverlayEl,
   };
 }

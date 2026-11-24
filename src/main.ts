@@ -13,7 +13,6 @@ const app = new App({
   boardContainer: document.querySelector<HTMLDivElement>('#board-container')!,
   logContainer: document.querySelector<HTMLDivElement>('#log')!,
   statusContainer: document.querySelector<HTMLDivElement>('#status')!,
-  diceContainer: document.querySelector<HTMLDivElement>('#dice')!,
   newGameButton: document.querySelector<HTMLButtonElement>('#new-game')!,
   seatSelects,
 });
