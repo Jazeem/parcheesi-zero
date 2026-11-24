@@ -87,16 +87,27 @@ export class App {
 
   private renderDice() {
     this.opts.diceContainer.innerHTML = '';
+
+    // Show each rolled die once, dimmed once it's been used (no longer in the queue).
+    const remaining = [...this.state.diceQueue];
     for (const d of this.state.lastRoll) {
       const die = document.createElement('div');
-      die.className = 'die';
+      const idx = remaining.indexOf(d);
+      const used = idx === -1;
+      if (!used) remaining.splice(idx, 1);
+      die.className = used ? 'die die-used' : 'die';
+      die.title = used ? 'already used' : 'still available';
       die.textContent = String(d);
       this.opts.diceContainer.appendChild(die);
     }
-    for (const d of this.state.diceQueue) {
+
+    // A pending bonus move (from a capture or reaching home) must be played
+    // before any leftover die above, so call it out distinctly.
+    for (const bonus of this.state.bonusMoves) {
       const chip = document.createElement('div');
-      chip.className = 'die-remaining';
-      chip.textContent = String(d);
+      chip.className = 'die bonus-chip';
+      chip.title = 'bonus move — must be played next';
+      chip.textContent = `+${bonus}`;
       this.opts.diceContainer.appendChild(chip);
     }
   }

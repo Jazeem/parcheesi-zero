@@ -275,8 +275,7 @@ body {
   min-height: 34px;
 }
 
-.die,
-.die-remaining {
+.die {
   width: 32px;
   height: 32px;
   border-radius: 6px;
@@ -285,14 +284,19 @@ body {
   justify-content: center;
   font-weight: 700;
   border: 1px solid var(--border);
-}
-
-.die {
   background: var(--panel);
 }
 
-.die-remaining {
+.die-used {
+  opacity: 0.35;
+  text-decoration: line-through;
+}
+
+.bonus-chip {
   background: var(--yellow-dim);
+  border-color: var(--yellow);
+  color: var(--yellow);
+  font-size: 13px;
 }
 
 .sidebar h2 {
