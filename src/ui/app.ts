@@ -43,8 +43,11 @@ export class App {
   private pendingOptions: Placement[] = [];
   private aiThinking = false;
   private opts: AppOptions;
-  /** How many of state.log's entries have already been shown in the DOM log. */
-  private shownLogCount = 0;
+  /** state.logSeq as of the last flush — logSeq (unlike log.length) only ever
+   *  grows, even once state.log itself starts dropping its oldest entries, so
+   *  this tells flushEngineLog exactly which entries in the current (possibly
+   *  truncated) log array are still new to the DOM. */
+  private shownLogSeq = 0;
   /** Bumped by every new top-level action (new game, a placement) so a stale
    *  in-flight animation or AI timeout from a superseded flow can detect it's
    *  no longer current and stop touching state. */
@@ -95,7 +98,7 @@ export class App {
     this.pendingOptions = [];
     this.aiThinking = false;
     this.opts.logContainer.innerHTML = '';
-    this.shownLogCount = 0;
+    this.shownLogSeq = 0;
     this.state = this.rolledFreshState();
     this.flushEngineLog();
     this.render();
@@ -115,12 +118,18 @@ export class App {
   /** Surfaces any new entries the engine appended to state.log (e.g. forfeited
    *  turns while settling to the next actionable player) that the DOM log
    *  doesn't know about yet — including ones that happened before the very
-   *  first move of a new game, like red failing to roll a usable hand. */
+   *  first move of a new game, like red failing to roll a usable hand.
+   *  state.log itself is capped (see engine/turn.ts's LOG_CAP) and drops its
+   *  oldest entries once full, so this can't just track a plain index into
+   *  it — logSeq (which only ever grows) is what tells it which of the
+   *  currently-retained entries are actually new. */
   private flushEngineLog() {
-    for (let i = this.shownLogCount; i < this.state.log.length; i++) {
+    const firstKeptSeq = this.state.logSeq - this.state.log.length + 1;
+    const startIdx = Math.max(0, this.shownLogSeq - firstKeptSeq + 1);
+    for (let i = startIdx; i < this.state.log.length; i++) {
       this.log(this.state.log[i]);
     }
-    this.shownLogCount = this.state.log.length;
+    this.shownLogSeq = this.state.logSeq;
   }
 
   /** Steps through settling one forfeit at a time, rendering and pausing

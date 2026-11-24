@@ -159,7 +159,11 @@ describe('App DOM wiring', () => {
     await app.whenIdle();
     const before = opts.logContainer.childElementCount;
 
-    (app as any).state = { ...(app as any).state, log: [...(app as any).state.log, 'red rolled [2, 4] with no legal move — turn passes.'] };
+    (app as any).state = {
+      ...(app as any).state,
+      log: [...(app as any).state.log, 'red rolled [2, 4] with no legal move — turn passes.'],
+      logSeq: (app as any).state.logSeq + 1,
+    };
     (app as any).flushEngineLog();
 
     expect(opts.logContainer.childElementCount).toBe(before + 1);
@@ -168,6 +172,27 @@ describe('App DOM wiring', () => {
     // Calling it again with no new entries must not duplicate the message.
     (app as any).flushEngineLog();
     expect(opts.logContainer.childElementCount).toBe(before + 1);
+  });
+
+  it('keeps surfacing new entries after state.log has been capped and starts dropping its oldest ones', async () => {
+    const opts = makeDom();
+    const app = new App(opts);
+    await app.whenIdle();
+
+    // Simulate a long game: state.log is already at its 80-entry cap (out of
+    // 200 ever logged), and the DOM has already shown all of it.
+    const capped = Array.from({ length: 80 }, (_, i) => `entry ${i + 121}`); // entries 121..200
+    (app as any).state = { ...(app as any).state, log: capped, logSeq: 200 };
+    (app as any).shownLogSeq = 200;
+    const before = opts.logContainer.childElementCount;
+
+    // One more real entry arrives — the array stays the same length (80),
+    // just with its oldest entry (121) pushed out and 201 appended.
+    (app as any).state = { ...(app as any).state, log: [...capped.slice(1), 'entry 201'], logSeq: 201 };
+    (app as any).flushEngineLog();
+
+    expect(opts.logContainer.childElementCount).toBe(before + 1);
+    expect(opts.logContainer.textContent).toContain('entry 201');
   });
 
   it('highlights the yard of whoever\'s turn it is, and moves the highlight when the turn changes', async () => {

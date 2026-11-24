@@ -11,11 +11,14 @@ export function rollDice(rng: Rng): [number, number] {
 }
 
 // Capped so that the AI's thousands of simulated rollouts per decision never
-// accumulate an ever-growing log array to copy on every single move.
+// accumulate an ever-growing log array to copy on every single move. logSeq
+// tracks the uncapped total separately (see its doc comment on GameState) so
+// a UI can tell entries were dropped instead of just seeing log stop growing.
 const LOG_CAP = 80;
-function pushLog(log: string[], entry: string): string[] {
-  const next = [...log, entry];
-  return next.length > LOG_CAP ? next.slice(next.length - LOG_CAP) : next;
+function appendLog(state: GameState, entry: string): GameState {
+  const next = [...state.log, entry];
+  const log = next.length > LOG_CAP ? next.slice(next.length - LOG_CAP) : next;
+  return { ...state, log, logSeq: state.logSeq + 1 };
 }
 
 function findMostAdvancedPawn(state: GameState, color: GameState['order'][number]): number {
@@ -42,12 +45,12 @@ function performRoll(state: GameState, rng: Rng, streakBase: number): GameState 
   let s = cloneState(state);
   s.lastRoll = [d1, d2];
   s.lastBlockadeBreakTo = null; // only relevant within the roll it was set for
-  s.log = pushLog(s.log, `${color} rolled [${d1}, ${d2}].`);
+  s = appendLog(s, `${color} rolled [${d1}, ${d2}].`);
 
   if (isDouble && newStreak >= 3) {
     const idx = findMostAdvancedPawn(s, color);
     if (idx !== -1) s.players[color].pawns[idx] = YARD;
-    s.log = pushLog(s.log, `${color} rolled three doubles in a row — a pawn is sent back to the yard.`);
+    s = appendLog(s, `${color} rolled three doubles in a row — a pawn is sent back to the yard.`);
     s.doubleStreak = 0;
     s.bonusMoves = [];
     s.diceQueue = [];
@@ -81,22 +84,17 @@ function settleStep(state: GameState, rng: Rng): { state: GameState; done: boole
   if (state.bonusMoves.length > 0) {
     if (hasAnyLegalMove(state, color, [state.bonusMoves[0]])) return { state, done: true };
     const forfeited = state.bonusMoves[0];
-    const next = {
-      ...cloneState(state),
-      bonusMoves: state.bonusMoves.slice(1),
-      log: pushLog(state.log, `${color} has no legal way to use the +${forfeited} bonus move — forfeited.`),
-    };
+    const next = appendLog(
+      { ...cloneState(state), bonusMoves: state.bonusMoves.slice(1) },
+      `${color} has no legal way to use the +${forfeited} bonus move — forfeited.`,
+    );
     return { state: next, done: false };
   }
 
   if (state.diceQueue.length > 0) {
     if (hasAnyLegalMove(state, color, state.diceQueue)) return { state, done: true };
     // The roll itself was already logged by performRoll — just note the forfeit.
-    const next = {
-      ...cloneState(state),
-      diceQueue: [],
-      log: pushLog(state.log, `${color} has no legal move — turn passes.`),
-    };
+    const next = appendLog({ ...cloneState(state), diceQueue: [] }, `${color} has no legal move — turn passes.`);
     return { state: next, done: false };
   }
 
@@ -176,17 +174,16 @@ export function applyPlacementBookkeeping(state: GameState, placement: Placement
   if (placement.reachesHome) newBonuses.push(HOME_BONUS_PIPS);
   if (newBonuses.length > 0) s = { ...s, bonusMoves: [...s.bonusMoves, ...newBonuses] };
 
-  let log = s.log;
   if (placement.captures.length > 0) {
-    log = pushLog(
-      log,
+    s = appendLog(
+      s,
       `${placement.pawn.color} sent ${placement.captures.map((c) => c.color).join(' & ')} back to the yard! (+${CAPTURE_BONUS_PIPS} bonus move)`,
     );
   }
   if (placement.reachesHome) {
-    log = pushLog(log, `${placement.pawn.color} got a pawn all the way home! (+${HOME_BONUS_PIPS} bonus move)`);
+    s = appendLog(s, `${placement.pawn.color} got a pawn all the way home! (+${HOME_BONUS_PIPS} bonus move)`);
   }
-  return { ...s, log };
+  return s;
 }
 
 /** Apply a chosen placement, then auto-resolve dice/bonus-move bookkeeping and

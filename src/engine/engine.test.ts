@@ -583,3 +583,22 @@ describe('full game converges to a winner', () => {
     expect(guard).toBeLessThan(20000);
   });
 });
+
+describe('log', () => {
+  it('caps the displayed log at 80 entries but keeps counting the true total in logSeq', () => {
+    // A real game easily produces more than 80 log-worthy events (a roll
+    // every impulse, plus forfeits/captures/home), so this exercises the cap
+    // that keeps the AI's cloning cost bounded during search.
+    const rng = seededRng(7);
+    let state = startGame(createInitialState(seats), rng);
+    let guard = 0;
+    while (state.logSeq <= 80 && guard < 5000) {
+      guard++;
+      const options = getMoveOptions(state);
+      const choice = options[Math.floor(rng() * options.length)];
+      state = applyTurnPlacement(state, choice, rng);
+    }
+    expect(state.logSeq).toBeGreaterThan(80);
+    expect(state.log.length).toBeLessThanOrEqual(80);
+  });
+});

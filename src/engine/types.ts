@@ -43,7 +43,16 @@ export interface GameState {
    *  Cleared on every new roll and every other kind of move. */
   lastBlockadeBreakTo: number | null;
   winner: Color | null;
+  /** Human-readable play-by-play, capped (see engine/turn.ts's LOG_CAP) so the
+   *  AI's thousands of simulated rollouts per decision never accumulate an
+   *  ever-growing array to copy on every move — the oldest entries silently
+   *  drop off once it's full. */
   log: string[];
+  /** Total number of entries ever appended to `log`, uncapped — lets a UI
+   *  detect that older entries were dropped (log.length stopped growing
+   *  while this kept climbing) and track exactly which ones it's already
+   *  shown, instead of assuming `log` only ever grows. */
+  logSeq: number;
 }
 
 export interface PawnRef {
