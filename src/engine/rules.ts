@@ -136,13 +136,16 @@ export function applyPlacement(state: GameState, placement: Placement): GameStat
 }
 
 /** Whether `color` can legally use any of `dice` this impulse — checking each
- *  individual value AND (if there are exactly two) their combined sum, since
- *  getMoveOptions offers that as a move too. Must stay in lockstep with
- *  getMoveOptions, or a roll usable only via the sum (e.g. [4,1] for a yard
- *  exit) would be wrongly forfeited as having "no legal move". */
+ *  individual value, plus (if there are exactly two dice summing to exactly 5)
+ *  whether their sum can exit a yard pawn, since getMoveOptions offers that as
+ *  a move too. Must stay in lockstep with getMoveOptions, or a roll usable
+ *  only via the sum (e.g. [4,1] for a yard exit) would be wrongly forfeited as
+ *  having "no legal move". */
 export function hasAnyLegalMove(state: GameState, color: Color, dice: number[]): boolean {
   if (dice.some((d) => legalPlacements(state, color, d).length > 0)) return true;
-  if (dice.length === 2 && legalPlacements(state, color, dice[0] + dice[1]).length > 0) return true;
+  if (dice.length === 2 && dice[0] + dice[1] === EXIT_ROLL) {
+    if (legalPlacements(state, color, EXIT_ROLL).some((p) => p.leavesYard)) return true;
+  }
   return false;
 }
 

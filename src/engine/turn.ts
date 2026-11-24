@@ -1,6 +1,6 @@
 import type { GameState, Placement } from './types';
 import { YARD, HOME, CAPTURE_BONUS_PIPS, HOME_BONUS_PIPS } from './types';
-import { applyPlacement, cloneState, hasAnyLegalMove, legalPlacements } from './rules';
+import { applyPlacement, cloneState, hasAnyLegalMove, legalPlacements, EXIT_ROLL } from './rules';
 
 export type Rng = () => number;
 
@@ -190,7 +190,10 @@ export function applyTurnPlacement(state: GameState, placement: Placement, rng: 
 
 /** All distinct ways the current player could use their next move this impulse.
  *  If a bonus move (20 for a capture, 10 for reaching home) is pending, it must
- *  be used before any leftover die from the current roll. */
+ *  be used before any leftover die from the current roll. Each die is always
+ *  played on its own — the only place the two dice combine is the standard
+ *  exception of using their sum to exit a pawn from the yard when it totals 5
+ *  but neither die does individually (e.g. [4, 1]). */
 export function getMoveOptions(state: GameState): Placement[] {
   const color = state.order[state.turnIndex];
 
@@ -208,8 +211,10 @@ export function getMoveOptions(state: GameState): Placement[] {
   if (state.diceQueue.length === 2) {
     const [a, b] = state.diceQueue;
     const sum = a + b;
-    for (const p of legalPlacements(state, color, sum)) {
-      options.push({ ...p, isSumMove: true });
+    if (sum === EXIT_ROLL) {
+      for (const p of legalPlacements(state, color, sum).filter((p) => p.leavesYard)) {
+        options.push({ ...p, isSumMove: true });
+      }
     }
   }
   return options;

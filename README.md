@@ -32,8 +32,10 @@ documented simplifications:
   not a rewrite.
 - Roll two dice each turn. A pawn leaves the yard only on a **5** — either die
   showing a 5, *or* the two dice summing to 5 (e.g. rolling 2+3).
-- Either die can move a different pawn, or both dice can be combined to move
-  one pawn their sum.
+- Each die is always played on its own — one die, one pawn move — either on
+  the same pawn twice or on two different pawns. Dice are never combined to
+  move one pawn by their sum (the yard-exit sum-of-5 above is the one
+  exception, since it's exiting rather than a pip-count move).
 - A pawn travels 64 of the ring's 68 shared squares before turning into its
   own 7-square private home column; the 8th and final square — "home" — is a
   single square at the center of the board, shared by every color.

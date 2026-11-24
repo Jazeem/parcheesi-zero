@@ -96,6 +96,24 @@ describe('exit rules', () => {
     expect(started.diceQueue).toEqual([4, 1]);
     expect(started.log).toHaveLength(0);
   });
+
+  it('never offers a combined-dice move for a pawn already on the board — each die is played on its own', () => {
+    // A roll of [3,4] sums to 7, which is not the exit value, so getMoveOptions
+    // must never offer a "move 7" option — only the individual 3 and 4 — even
+    // though legalPlacements(state, 'red', 7) would itself happily compute one
+    // if asked directly (it's a generic single-die-value helper with no idea
+    // which values are actually reachable from the current dice).
+    let state = createInitialState(seats);
+    state.players.red.pawns[0] = 10;
+    state.order = seats.map((s) => s.color);
+    state.turnIndex = 0;
+    state.diceQueue = [3, 4];
+    state.lastRoll = [3, 4];
+
+    const options = getMoveOptions(state);
+    expect(options.every((o) => !o.isSumMove)).toBe(true);
+    expect(options.map((o) => o.to).sort()).toEqual([13, 14]); // 10+3 and 10+4 only
+  });
 });
 
 describe('capturing', () => {
