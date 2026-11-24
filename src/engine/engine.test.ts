@@ -184,6 +184,34 @@ describe('capturing', () => {
     if (move) expect(move.captures).toHaveLength(0);
   });
 
+  it('a safe square already occupied by another color cannot be landed on at all (normal movement, not exiting)', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns[0] = 10;
+    // yellow's "+7" star is always a safe square, regardless of yellow's own start index.
+    const abs = absSquare('yellow', 7);
+    expect(isSafeAbs(abs)).toBe(true);
+    const diff = rToReach('red', abs) - 10;
+    if (diff < 1 || diff > 6) return; // only meaningful when reachable with a single die
+    state.players.yellow.pawns[0] = rToReach('yellow', abs);
+
+    const moves = legalPlacements(state, 'red', diff);
+    expect(moves.find((m) => m.pawn.index === 0)).toBeUndefined();
+  });
+
+  it('a safe square already occupied by one of the mover\'s own pawns can still be landed on', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns[0] = 10;
+    const abs = absSquare('yellow', 7);
+    const diff = rToReach('red', abs) - 10;
+    if (diff < 1 || diff > 6) return;
+    state.players.red.pawns[1] = rToReach('red', abs);
+
+    const moves = legalPlacements(state, 'red', diff);
+    const move = moves.find((m) => m.pawn.index === 0);
+    expect(move).toBeDefined();
+    expect(move!.captures).toHaveLength(0);
+  });
+
   it('exiting the yard onto an opponent parked on the start square still captures them, even though that square is otherwise safe', () => {
     let state = createInitialState(seats);
     // Blue sits alone on red's start square — ordinarily safe, but red is

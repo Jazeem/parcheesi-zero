@@ -114,7 +114,14 @@ export function legalPlacements(state: GameState, color: Color, die: number): Pl
     let captures: PawnRef[] = [];
     if (toR <= LAST_RING_R) {
       const abs = absSquare(color, toR);
-      if (!isSafeAbs(abs)) captures = opponentsAt(state, color, abs);
+      if (isSafeAbs(abs)) {
+        // A safe square can only be occupied by one color at a time — the
+        // first pawn to land there claims it, and no other color may land on
+        // top (landing there can't capture, so there's no other way to clear it).
+        if (opponentsAt(state, color, abs).length > 0) return;
+      } else {
+        captures = opponentsAt(state, color, abs);
+      }
     }
 
     out.push({

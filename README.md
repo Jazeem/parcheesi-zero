@@ -44,10 +44,12 @@ documented simplifications:
   own 7-square private home column; the 8th and final square — "home" — is a
   single square at the center of the board, shared by every color.
 - **Safe squares** (12 total): each color's start, one "star" square 7 ahead
-  of it, and the last ring square it touches before turning home — pawns of
-  any color can share a safe square without being captured. The one exception
-  is a pawn exiting its own yard: if an opponent is parked on that start
-  square, exiting onto it still captures them.
+  of it, and the last ring square it touches before turning home. A safe
+  square can be occupied by only one color at a time — whichever pawn gets
+  there first claims it, and no other color may land there (landing can't
+  capture on a safe square, so there's no other way to clear it). The one
+  exception is a pawn exiting its own yard: if an opponent is parked on that
+  start square, exiting onto it captures them instead of being blocked.
 - **Blockades**: two pawns on one square physically fill it — nothing can pass
   through or land on it, not even another pawn of the same color (so a square
   caps out at 2 pawns). The shared home square is the one exception, since
