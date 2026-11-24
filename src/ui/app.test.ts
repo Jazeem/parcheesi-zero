@@ -85,4 +85,15 @@ describe('App DOM wiring', () => {
     const app = new App(opts);
     expect(() => app.newGame()).not.toThrow();
   });
+
+  it('new game clears the move log from the previous game', () => {
+    const opts = makeDom();
+    const app = new App(opts);
+    (app as any).log('a leftover move from the previous game');
+    expect(opts.logContainer.childElementCount).toBeGreaterThan(0);
+
+    app.newGame();
+
+    expect(opts.logContainer.childElementCount).toBe(0);
+  });
 });

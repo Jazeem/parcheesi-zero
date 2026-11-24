@@ -61,6 +61,7 @@ export class App {
     this.selectedPawn = null;
     this.pendingOptions = [];
     this.aiThinking = false;
+    this.opts.logContainer.innerHTML = '';
     this.state = this.freshState();
     this.render();
     this.maybeRunAiTurn();
