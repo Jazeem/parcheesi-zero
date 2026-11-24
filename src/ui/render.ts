@@ -11,7 +11,10 @@ export interface PawnEl {
 export interface BoardHandles {
   boardEl: HTMLDivElement;
   pawnEls: Record<Color, PawnEl[]>;
-  setPawnPosition: (color: Color, index: number, r: number) => void;
+  /** `stackSlot` (0-3, from layout's computeStackSlots) places the pawn in one
+   *  quadrant of its cell instead of centered at full size, for when it shares
+   *  the cell with another pawn (e.g. a blockade) — omit it otherwise. */
+  setPawnPosition: (color: Color, index: number, r: number, stackSlot?: number) => void;
   setPawnMovable: (color: Color, index: number, movable: boolean) => void;
   setPawnSelected: (color: Color, index: number, selected: boolean) => void;
   clearPawnStates: () => void;
@@ -142,7 +145,13 @@ export function buildBoard(
     }
   }
 
-  function setPawnPosition(color: Color, index: number, r: number) {
+  // Quadrant margins (top right bottom left) that shrink a pawn into one
+  // corner of its cell when it shares that cell with another pawn, instead of
+  // the CSS class's default 12%-all-round (which fully overlaps same-cell
+  // pawns into what looks like a single one).
+  const STACK_SLOT_MARGINS = ['6% 50% 50% 6%', '50% 6% 6% 50%', '6% 6% 50% 50%', '50% 50% 6% 6%'];
+
+  function setPawnPosition(color: Color, index: number, r: number, stackSlot?: number) {
     const cell = cellFor(color, r, index);
     const el = pawnEls[color][index].el;
 
@@ -155,6 +164,8 @@ export function buildBoard(
     const before = el.getBoundingClientRect();
     el.style.gridRow = `${cell.row + 1} / span 1`;
     el.style.gridColumn = `${cell.col + 1} / span 1`;
+    // '' clears any previous override, falling back to the CSS class's 12%.
+    el.style.margin = stackSlot === undefined ? '' : STACK_SLOT_MARGINS[stackSlot];
     const after = el.getBoundingClientRect();
     const dx = before.left - after.left;
     const dy = before.top - after.top;

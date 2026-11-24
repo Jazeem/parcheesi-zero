@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RING, HOME_COLUMNS, HOME_CENTER, YARD_SLOTS, GRID } from './layout';
+import { RING, HOME_COLUMNS, HOME_CENTER, YARD_SLOTS, GRID, computeStackSlots } from './layout';
 import { COLORS, LAST_RING_R, HOME_COLUMN_LENGTH } from '../engine/types';
 import { START_INDEX } from '../engine/board';
 
@@ -107,5 +107,27 @@ describe('home center', () => {
       expect(dr).toBeLessThanOrEqual(2);
       expect(dc).toBeLessThanOrEqual(2);
     }
+  });
+});
+
+describe('computeStackSlots (for rendering blockades as distinct pawns)', () => {
+  it('assigns distinct slots to pawns sharing a cell, and no slot to a lone pawn', () => {
+    const pawns = [
+      { color: 'red' as const, index: 0, r: 10 },
+      { color: 'red' as const, index: 1, r: 10 }, // same ring square -> a blockade
+      { color: 'blue' as const, index: 0, r: 20 }, // alone on its cell
+    ];
+    const slots = computeStackSlots(pawns);
+    expect(slots.get('red:0')).not.toBeUndefined();
+    expect(slots.get('red:1')).not.toBeUndefined();
+    expect(slots.get('red:0')).not.toBe(slots.get('red:1'));
+    expect(slots.has('blue:0')).toBe(false);
+  });
+
+  it('gives all 4 pawns of a full stack distinct quadrants', () => {
+    const pawns = [0, 1, 2, 3].map((index) => ({ color: 'red' as const, index, r: 0 }));
+    const slots = computeStackSlots(pawns);
+    const values = pawns.map((p) => slots.get(`${p.color}:${p.index}`));
+    expect(new Set(values).size).toBe(4);
   });
 });

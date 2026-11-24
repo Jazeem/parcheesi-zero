@@ -114,4 +114,30 @@ export function cellFor(color: Color, r: number, yardIndex: number): Cell {
   return RING[absSquare(color, r)];
 }
 
+/** For every pawn that lands on the exact same cell as another — most
+ *  commonly a same-color blockade sharing a ring square — assigns each one a
+ *  distinct quadrant slot (0-3) of that cell, keyed by "color:index", so a
+ *  renderer can draw them as visibly separate pawns instead of one fully
+ *  overlapping circle. A pawn alone on its cell has no entry — render it at
+ *  full size, centered, as usual. Stacks larger than 4 reuse quadrants. */
+export function computeStackSlots(pawns: { color: Color; index: number; r: number }[]): Map<string, number> {
+  const groups = new Map<string, { color: Color; index: number }[]>();
+  for (const p of pawns) {
+    const cell = cellFor(p.color, p.r, p.index);
+    const key = `${cell.row},${cell.col}`;
+    const group = groups.get(key) ?? [];
+    group.push({ color: p.color, index: p.index });
+    groups.set(key, group);
+  }
+
+  const slots = new Map<string, number>();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    // Stable order so a given pawn doesn't jump between quadrants between renders.
+    group.sort((a, b) => (a.color + a.index).localeCompare(b.color + b.index));
+    group.forEach((p, i) => slots.set(`${p.color}:${p.index}`, i % 4));
+  }
+  return slots;
+}
+
 export type { Cell };

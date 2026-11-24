@@ -12,7 +12,7 @@ import { requestAiMove } from '../ai/client';
 import type { BoardHandles } from './render';
 import { buildBoard } from './render';
 import type { Cell } from './layout';
-import { cellFor } from './layout';
+import { cellFor, computeStackSlots } from './layout';
 
 const COLOR_LABEL: Record<Color, string> = { red: 'Red', blue: 'Blue', yellow: 'Yellow', green: 'Green' };
 
@@ -149,8 +149,12 @@ export class App {
   }
 
   private render() {
+    const allPawns = COLORS.flatMap((c) => this.state.players[c].pawns.map((r, i) => ({ color: c, index: i, r })));
+    const stackSlots = computeStackSlots(allPawns);
     for (const c of COLORS) {
-      this.state.players[c].pawns.forEach((r, i) => this.board.setPawnPosition(c, i, r));
+      this.state.players[c].pawns.forEach((r, i) =>
+        this.board.setPawnPosition(c, i, r, stackSlots.get(`${c}:${i}`)),
+      );
     }
     this.board.setActiveYard(this.state.winner ? null : currentColor(this.state));
     this.renderDice();
