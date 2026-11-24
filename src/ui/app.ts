@@ -234,6 +234,25 @@ export class App {
 
   private onPawnClick(color: Color, index: number) {
     if (this.state.winner || this.aiThinking) return;
+
+    // A pending move's destination cell is often occupied by a pawn already
+    // (an opponent to capture, or one of the mover's own forming a blockade)
+    // — that pawn sits on top of the cell and would otherwise swallow the
+    // click entirely, so check it against the pending options first, the
+    // same way a click on the (empty) cell itself would be.
+    if (this.pendingOptions.length > 0) {
+      const r = this.state.players[color].pawns[index];
+      const cell = cellFor(color, r, index);
+      const match = this.pendingOptions.find((opt) => {
+        const dest = cellFor(opt.pawn.color, opt.to, opt.pawn.index);
+        return dest.row === cell.row && dest.col === cell.col;
+      });
+      if (match) {
+        this.applyPlacement(match);
+        return;
+      }
+    }
+
     const current = currentColor(this.state);
     if (color !== current || this.state.players[color].controller !== 'human') return;
     const options = getMoveOptions(this.state);

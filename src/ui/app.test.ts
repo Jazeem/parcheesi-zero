@@ -88,6 +88,47 @@ describe('App DOM wiring', () => {
     await app.whenIdle(); // drain whatever settling the forced move triggered
   });
 
+  it('lets a capture be confirmed by clicking the opponent pawn sitting on the destination cell', async () => {
+    const opts = makeDom();
+    const app = new App(opts);
+    await app.whenIdle();
+
+    // Red pawn 0 at its own start (r=0) has two options with [2,4]: die 2
+    // captures a lone blue pawn 2 squares ahead, die 4 does not — so the UI
+    // requires selecting the pawn first, then clicking a destination to
+    // confirm which. The capturing destination is occupied by blue's pawn,
+    // which sits on top of the cell and could swallow the click instead of
+    // it reaching the board's cell-click handler.
+    (app as any).state = {
+      ...(app as any).state,
+      players: {
+        ...(app as any).state.players,
+        red: { color: 'red', controller: 'human', pawns: [0, -1, -1, -1] },
+        blue: { color: 'blue', controller: 'ai', pawns: [19, -1, -1, -1] },
+      },
+      order: ['red', 'blue', 'yellow', 'green'],
+      turnIndex: 0,
+      diceQueue: [2, 4],
+      lastRoll: [2, 4],
+      winner: null,
+    };
+    (app as any).aiThinking = false;
+    (app as any).render();
+
+    const redPawnEl = opts.boardContainer.querySelector<HTMLDivElement>('.pawn-red[data-index="0"]')!;
+    redPawnEl.dispatchEvent(new MouseEvent('click', { bubbles: true })); // select it
+    expect((app as any).pendingOptions.length).toBe(2);
+
+    const bluePawnEl = opts.boardContainer.querySelector<HTMLDivElement>('.pawn-blue[data-index="0"]')!;
+    bluePawnEl.dispatchEvent(new MouseEvent('click', { bubbles: true })); // click the capture destination
+
+    const state = (app as any).state;
+    expect(state.players.red.pawns[0]).toBe(2);
+    expect(state.players.blue.pawns[0]).toBe(-1); // captured, sent back to the yard
+
+    await app.whenIdle();
+  });
+
   it('new game button resets the board without throwing', async () => {
     const opts = makeDom();
     const app = new App(opts);
