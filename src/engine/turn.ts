@@ -41,6 +41,7 @@ function performRoll(state: GameState, rng: Rng, streakBase: number): GameState 
 
   let s = cloneState(state);
   s.lastRoll = [d1, d2];
+  s.log = pushLog(s.log, `${color} rolled [${d1}, ${d2}].`);
 
   if (isDouble && newStreak >= 3) {
     const idx = findMostAdvancedPawn(s, color);
@@ -89,11 +90,11 @@ function settleStep(state: GameState, rng: Rng): { state: GameState; done: boole
 
   if (state.diceQueue.length > 0) {
     if (hasAnyLegalMove(state, color, state.diceQueue)) return { state, done: true };
-    const rolled = state.diceQueue;
+    // The roll itself was already logged by performRoll — just note the forfeit.
     const next = {
       ...cloneState(state),
       diceQueue: [],
-      log: pushLog(state.log, `${color} rolled [${rolled.join(', ')}] with no legal move — turn passes.`),
+      log: pushLog(state.log, `${color} has no legal move — turn passes.`),
     };
     return { state: next, done: false };
   }

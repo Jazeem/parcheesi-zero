@@ -94,7 +94,8 @@ describe('exit rules', () => {
     const started = startGame(state, rng);
     expect(started.order[started.turnIndex]).toBe('red'); // not forfeited to blue
     expect(started.diceQueue).toEqual([4, 1]);
-    expect(started.log).toHaveLength(0);
+    // The roll itself is always logged, even though it wasn't forfeited.
+    expect(started.log).toEqual(['red rolled [4, 1].']);
   });
 
   it('never offers a combined-dice move for a pawn already on the board — each die is played on its own', () => {
