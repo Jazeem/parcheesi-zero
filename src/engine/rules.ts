@@ -80,13 +80,17 @@ export function legalPlacements(state: GameState, color: Color, die: number): Pl
       if (die !== EXIT_ROLL) return;
       const toR = 0;
       if (!pathClear(blockades, color, YARD, toR)) return;
+      // The start square is safe from captures for every other kind of move,
+      // but a pawn exiting the yard onto an opponent parked there is the one
+      // exception — it still captures them.
+      const captures = opponentsAt(state, color, absSquare(color, toR));
       out.push({
         pawn,
         from: r,
         to: toR,
         dieUsed: die,
         isSumMove: false,
-        captures: [], // start squares are safe
+        captures,
         formsBlockade: ownCountAt(state, color, toR, i) >= 1,
         reachesHome: false,
         leavesYard: true,

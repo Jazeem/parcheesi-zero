@@ -41,7 +41,9 @@ documented simplifications:
   single square at the center of the board, shared by every color.
 - **Safe squares** (12 total): each color's start, one "star" square 7 ahead
   of it, and the last ring square it touches before turning home — pawns of
-  any color can share a safe square without being captured.
+  any color can share a safe square without being captured. The one exception
+  is a pawn exiting its own yard: if an opponent is parked on that start
+  square, exiting onto it still captures them.
 - **Blockades**: two pawns of the same color on one square block every other
   color from passing through or landing on it (their own color may still stack
   further pawns there).

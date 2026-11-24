@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from './game';
 import type { Rng } from './turn';
 import { startGame, applyTurnPlacement, getMoveOptions, rollForGameStart, settleSteps } from './turn';
-import { legalPlacements, hasAnyLegalMove } from './rules';
+import { legalPlacements, hasAnyLegalMove, EXIT_ROLL } from './rules';
 import { COLORS, LAST_RING_R } from './types';
 import { absSquare, isSafeAbs, START_INDEX } from './board';
 
@@ -145,6 +145,28 @@ describe('capturing', () => {
     const moves = legalPlacements(state, 'red', diff);
     const move = moves.find((m) => m.pawn.index === 0);
     if (move) expect(move.captures).toHaveLength(0);
+  });
+
+  it('exiting the yard onto an opponent parked on the start square still captures them, even though that square is otherwise safe', () => {
+    let state = createInitialState(seats);
+    // Blue sits alone on red's start square — ordinarily safe, but red is
+    // about to exit the yard directly onto it.
+    state.players.blue.pawns[0] = rToReach('blue', absSquare('red', 0));
+
+    const moves = legalPlacements(state, 'red', EXIT_ROLL);
+    const exit = moves.find((m) => m.leavesYard)!;
+    expect(exit.to).toBe(0);
+    expect(exit.captures).toEqual([{ color: 'blue', index: 0 }]);
+  });
+
+  it('a yard exit is blocked, not a capture, when two opponents form a blockade on the start square', () => {
+    let state = createInitialState(seats);
+    const startAbs = absSquare('red', 0);
+    state.players.blue.pawns[0] = rToReach('blue', startAbs);
+    state.players.blue.pawns[1] = rToReach('blue', startAbs);
+
+    const moves = legalPlacements(state, 'red', EXIT_ROLL);
+    expect(moves.find((m) => m.leavesYard)).toBeUndefined();
   });
 });
 
