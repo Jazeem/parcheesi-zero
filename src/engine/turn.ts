@@ -194,7 +194,10 @@ export function applyTurnPlacement(state: GameState, placement: Placement, rng: 
  *  be used before any leftover die from the current roll. Each die is always
  *  played on its own — the only place the two dice combine is the standard
  *  exception of using their sum to exit a pawn from the yard when it totals 5
- *  but neither die does individually (e.g. [4, 1]). */
+ *  but neither die does individually (e.g. [4, 1]). Getting a pawn out of the
+ *  yard is itself a forcing move: whenever it's possible this impulse (via
+ *  either route), it's the only thing on offer — overriding any other way the
+ *  roll could otherwise be used. */
 export function getMoveOptions(state: GameState): Placement[] {
   const color = state.order[state.turnIndex];
 
@@ -202,21 +205,31 @@ export function getMoveOptions(state: GameState): Placement[] {
     return legalPlacements(state, color, state.bonusMoves[0]);
   }
 
+  const exits: Placement[] = [];
+  const seenDice = new Set<number>();
+  for (const d of state.diceQueue) {
+    if (seenDice.has(d)) continue;
+    seenDice.add(d);
+    for (const p of legalPlacements(state, color, d)) {
+      if (p.leavesYard) exits.push(p);
+    }
+  }
+  if (state.diceQueue.length === 2) {
+    const [a, b] = state.diceQueue;
+    if (a + b === EXIT_ROLL) {
+      for (const p of legalPlacements(state, color, EXIT_ROLL)) {
+        if (p.leavesYard) exits.push({ ...p, isSumMove: true });
+      }
+    }
+  }
+  if (exits.length > 0) return exits;
+
   const seen = new Set<number>();
   const options: Placement[] = [];
   for (const d of state.diceQueue) {
     if (seen.has(d)) continue;
     seen.add(d);
     options.push(...legalPlacements(state, color, d));
-  }
-  if (state.diceQueue.length === 2) {
-    const [a, b] = state.diceQueue;
-    const sum = a + b;
-    if (sum === EXIT_ROLL) {
-      for (const p of legalPlacements(state, color, sum).filter((p) => p.leavesYard)) {
-        options.push({ ...p, isSumMove: true });
-      }
-    }
   }
   return options;
 }

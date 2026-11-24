@@ -117,6 +117,42 @@ describe('exit rules', () => {
   });
 });
 
+describe('forced yard exit', () => {
+  it('forces bringing a pawn out over moving an already-out pawn with the same die', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns[0] = 10; // on the board, could move 5 -> 15
+    // pawns[1..3] stay in the yard, so die=5 can also exit one of them.
+    state.diceQueue = [5, 3];
+    state.lastRoll = [5, 3];
+
+    const options = getMoveOptions(state);
+    expect(options.every((o) => o.leavesYard)).toBe(true);
+    expect(options.some((o) => o.to === 15)).toBe(false); // moving the board pawn by 5 is off the table
+  });
+
+  it('forces bringing a pawn out via the dice sum over using the dice individually on another pawn', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns[0] = 10; // could move 4 -> 14 or 1 -> 11 individually
+    state.diceQueue = [4, 1]; // neither die is a 5, but they sum to 5
+    state.lastRoll = [4, 1];
+
+    const options = getMoveOptions(state);
+    expect(options.every((o) => o.leavesYard && o.isSumMove)).toBe(true);
+    expect(options.some((o) => o.to === 14 || o.to === 11)).toBe(false);
+  });
+
+  it('does not force anything when no pawn can actually exit (e.g. none left in the yard)', () => {
+    let state = createInitialState(seats);
+    state.players.red.pawns = [10, 20, 30, 40]; // none in the yard
+    state.diceQueue = [5, 3];
+    state.lastRoll = [5, 3];
+
+    const options = getMoveOptions(state);
+    expect(options.some((o) => o.leavesYard)).toBe(false);
+    expect(options.length).toBeGreaterThan(0);
+  });
+});
+
 describe('capturing', () => {
   it('sends a lone opponent pawn home when landed on off a safe square', () => {
     let state = createInitialState(seats);

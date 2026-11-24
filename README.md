@@ -31,7 +31,11 @@ documented simplifications:
   (`engine/board.ts`'s `START_INDEX`) — reassigning them is just a relabeling,
   not a rewrite.
 - Roll two dice each turn. A pawn leaves the yard only on a **5** — either die
-  showing a 5, *or* the two dice summing to 5 (e.g. rolling 2+3).
+  showing a 5, *or* the two dice summing to 5 (e.g. rolling 2+3). Bringing a
+  pawn out is a **forcing move**: whenever it's possible, it's the only move
+  on offer this impulse — it overrides using that same 5 to move a pawn
+  already on the board, and overrides using the two dice individually when
+  only their sum gets you out.
 - Each die is always played on its own — one die, one pawn move — either on
   the same pawn twice or on two different pawns. Dice are never combined to
   move one pawn by their sum (the yard-exit sum-of-5 above is the one
