@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Parcheesi</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <h1>Parcheesi</h1>
+        <div class="seats">
+          <label>Red <select id="seat-red">
+            <option value="human" selected>You</option>
+            <option value="ai">Superhuman AI</option>
+            <option value="heuristic">Heuristic bot</option>
+            <option value="random">Random bot</option>
+          </select></label>
+          <label>Blue <select id="seat-blue">
+            <option value="ai" selected>Superhuman AI</option>
+            <option value="human">Human</option>
+            <option value="heuristic">Heuristic bot</option>
+            <option value="random">Random bot</option>
+          </select></label>
+          <label>Yellow <select id="seat-yellow">
+            <option value="ai" selected>Superhuman AI</option>
+            <option value="human">Human</option>
+            <option value="heuristic">Heuristic bot</option>
+            <option value="random">Random bot</option>
+          </select></label>
+          <label>Green <select id="seat-green">
+            <option value="ai" selected>Superhuman AI</option>
+            <option value="human">Human</option>
+            <option value="heuristic">Heuristic bot</option>
+            <option value="random">Random bot</option>
+          </select></label>
+        </div>
+        <button id="new-game">New Game</button>
+      </header>
+      <main class="layout">
+        <div id="board-container"></div>
+        <aside class="sidebar">
+          <div id="status" class="status"></div>
+          <div id="dice" class="dice"></div>
+          <h2>Log</h2>
+          <div id="log" class="log"></div>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

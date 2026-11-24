@@ -1,0 +1,144 @@
+import type { Color, GameState, Pawn, PawnRef, Placement } from './types';
+import { COLORS, HOME, HOME_ENTRANCE, LAST_RING_R, YARD } from './types';
+import { absSquare, isSafeAbs } from './board';
+
+export const EXIT_ROLL = 5;
+
+export function cloneState(state: GameState): GameState {
+  const players = {} as GameState['players'];
+  for (const c of COLORS) {
+    const p = state.players[c];
+    players[c] = { ...p, pawns: [...p.pawns] as GameState['players'][Color]['pawns'] };
+  }
+  return {
+    ...state,
+    players,
+    order: [...state.order],
+    diceQueue: [...state.diceQueue],
+    bonusMoves: [...state.bonusMoves],
+    lastRoll: [...state.lastRoll],
+    log: state.log,
+  };
+}
+
+/** abs square -> color that owns a 2+ pawn blockade there (if any). */
+function computeBlockades(state: GameState): Map<number, Color> {
+  const map = new Map<number, Color>();
+  for (const c of COLORS) {
+    const counts = new Map<number, number>();
+    for (const r of state.players[c].pawns) {
+      if (r >= 0 && r <= LAST_RING_R) {
+        const abs = absSquare(c, r);
+        counts.set(abs, (counts.get(abs) ?? 0) + 1);
+      }
+    }
+    for (const [abs, n] of counts) if (n >= 2) map.set(abs, c);
+  }
+  return map;
+}
+
+function pathClear(blockades: Map<number, Color>, mover: Color, fromR: number, toR: number): boolean {
+  const start = Math.max(fromR + 1, 0);
+  const end = Math.min(toR, LAST_RING_R);
+  for (let s = start; s <= end; s++) {
+    const abs = absSquare(mover, s);
+    const owner = blockades.get(abs);
+    if (owner && owner !== mover) return false;
+  }
+  return true;
+}
+
+function opponentsAt(state: GameState, mover: Color, abs: number): PawnRef[] {
+  const hits: PawnRef[] = [];
+  for (const c of COLORS) {
+    if (c === mover) continue;
+    state.players[c].pawns.forEach((r, i) => {
+      if (r >= 0 && r <= LAST_RING_R && absSquare(c, r) === abs) hits.push({ color: c, index: i as 0 | 1 | 2 | 3 });
+    });
+  }
+  return hits;
+}
+
+function ownCountAt(state: GameState, color: Color, r: number, excludeIndex: number): number {
+  let n = 0;
+  state.players[color].pawns.forEach((pr, i) => {
+    if (i !== excludeIndex && pr === r) n++;
+  });
+  return n;
+}
+
+/** All legal ways `color` can use a single die value (or a combined sum) this impulse. */
+export function legalPlacements(state: GameState, color: Color, die: number): Placement[] {
+  const blockades = computeBlockades(state);
+  const out: Placement[] = [];
+  const pawns = state.players[color].pawns;
+
+  pawns.forEach((r, i) => {
+    const pawn: PawnRef = { color, index: i as 0 | 1 | 2 | 3 };
+
+    if (r === YARD) {
+      if (die !== EXIT_ROLL) return;
+      const toR = 0;
+      if (!pathClear(blockades, color, YARD, toR)) return;
+      out.push({
+        pawn,
+        from: r,
+        to: toR,
+        dieUsed: die,
+        isSumMove: false,
+        captures: [], // start squares are safe
+        formsBlockade: ownCountAt(state, color, toR, i) >= 1,
+        reachesHome: false,
+        leavesYard: true,
+      });
+      return;
+    }
+
+    if (r === HOME) return; // already finished
+
+    const toR = r + die;
+    if (toR > HOME) return; // overshoot not allowed
+    if (!pathClear(blockades, color, r, toR)) return;
+
+    let captures: PawnRef[] = [];
+    if (toR <= LAST_RING_R) {
+      const abs = absSquare(color, toR);
+      if (!isSafeAbs(abs)) captures = opponentsAt(state, color, abs);
+    }
+
+    out.push({
+      pawn,
+      from: r,
+      to: toR,
+      dieUsed: die,
+      isSumMove: false,
+      captures,
+      formsBlockade: toR <= LAST_RING_R && ownCountAt(state, color, toR, i) >= 1,
+      reachesHome: toR === HOME,
+      leavesYard: false,
+    });
+  });
+
+  return out;
+}
+
+/** Mutates nothing; returns a new state with the placement applied. */
+export function applyPlacement(state: GameState, placement: Placement): GameState {
+  const next = cloneState(state);
+  next.players[placement.pawn.color].pawns[placement.pawn.index] = placement.to as Pawn;
+  for (const cap of placement.captures) {
+    next.players[cap.color].pawns[cap.index] = YARD;
+  }
+  if (next.players[placement.pawn.color].pawns.every((p) => p === HOME)) {
+    next.winner = placement.pawn.color;
+  }
+  return next;
+}
+
+export function hasAnyLegalMove(state: GameState, color: Color, dice: number[]): boolean {
+  return dice.some((d) => legalPlacements(state, color, d).length > 0);
+}
+
+export function isHomeColumn(r: number): boolean {
+  return r >= HOME_ENTRANCE && r < HOME;
+}
