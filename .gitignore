@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Generated self-play training data (large, regenerable — see scripts/generate-training-data.ts)
+scripts/data
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -4,21 +4,11 @@ import { createInitialState } from '../engine/game';
 import type { Rng } from '../engine/turn';
 import { startGame, applyTurnPlacement, getMoveOptions } from '../engine/turn';
 import { currentColor } from '../engine/game';
+import { mulberry32 } from '../engine/rng';
 import type { BotPolicy } from '../ai/bots';
 import { randomPolicy, heuristicPolicy } from '../ai/bots';
 import type { MctsConfig } from '../ai/mcts';
 import { mctsChoose } from '../ai/mcts';
-
-function mulberry32(seed: number): Rng {
-  let a = seed;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function playGame(seatPolicies: Record<Color, BotPolicy>, rng: Rng): Color | null {
   const seats = COLORS.map((c) => ({ color: c, controller: 'ai' as const }));
@@ -51,8 +41,20 @@ function runMatch(label: string, seatPolicies: Record<Color, BotPolicy>, games: 
   if (noWinner) console.log(`  (no winner within turn cap: ${noWinner})`);
 }
 
-const fastMcts: MctsConfig = { timeBudgetMs: 10_000, maxIterations: 60, rolloutTurnCap: 700, explorationConstant: 1.1 };
-const strongMcts: MctsConfig = { timeBudgetMs: 10_000, maxIterations: 300, rolloutTurnCap: 700, explorationConstant: 1.1 };
+const fastMcts: MctsConfig = {
+  timeBudgetMs: 10_000,
+  maxIterations: 60,
+  rolloutTurnCap: 700,
+  explorationConstant: 1.1,
+  leafEval: 'rollout',
+};
+const strongMcts: MctsConfig = {
+  timeBudgetMs: 10_000,
+  maxIterations: 300,
+  rolloutTurnCap: 700,
+  explorationConstant: 1.1,
+  leafEval: 'rollout',
+};
 
 const mctsPolicyFast: BotPolicy = (s, o, r) => mctsChoose(s, o, r, fastMcts);
 const mctsPolicyStrong: BotPolicy = (s, o, r) => mctsChoose(s, o, r, strongMcts);

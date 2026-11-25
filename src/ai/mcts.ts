@@ -10,12 +10,20 @@ import {
 } from '../engine/turn';
 import { currentColor } from '../engine/game';
 import { evaluateState, chooseGreedyPlacement } from './heuristic';
+import { valueOf } from './value-net';
 
 export interface MctsConfig {
   timeBudgetMs: number;
   maxIterations: number;
   rolloutTurnCap: number;
   explorationConstant: number;
+  /** How a leaf (a state where a new dice roll would be needed to continue)
+   *  is valued. 'rollout' plays out the rest of the game with the heuristic
+   *  policy (see `rollout` below). 'network' evaluates the trained value
+   *  network directly on the pre-roll state, skipping the roll draw and
+   *  rollout entirely — see the branch in `simulate` for why it must be the
+   *  pre-roll state specifically. */
+  leafEval: 'rollout' | 'network';
 }
 
 export const DEFAULT_MCTS_CONFIG: MctsConfig = {
@@ -29,6 +37,7 @@ export const DEFAULT_MCTS_CONFIG: MctsConfig = {
   // -> 93.3% vs. 3 random bots; see BENCHMARKS.md).
   rolloutTurnCap: 60,
   explorationConstant: 1.1,
+  leafEval: 'rollout',
 };
 
 const HEURISTIC_NORMALIZER = 400;
@@ -126,13 +135,23 @@ function simulate(node: TreeNode, me: Color, rng: Rng, config: MctsConfig): numb
     } else {
       const settled = settleUntilActionableOrRoll(afterPlacement);
       if (settled.needsRoll) {
-        const rolled = performRoll(settled.state, rng, settled.streakBase);
-        const actionable = settleUntilActionable(rolled, rng);
-        value = actionable.winner
-          ? actionable.winner === me
-            ? 1
-            : 0
-          : rollout(actionable, me, rng, config.rolloutTurnCap);
+        if (config.leafEval === 'network') {
+          // Evaluated BEFORE drawing the next roll, deliberately: the network
+          // is meant to estimate the expectation over that unresolved roll
+          // directly, in one forward pass, instead of needing many sampled
+          // rollouts (each drawing its own roll) to average it out. Drawing
+          // the roll first and evaluating after would both waste the draw
+          // and evaluate a state the network was never trained to see.
+          value = valueOf(settled.state, me);
+        } else {
+          const rolled = performRoll(settled.state, rng, settled.streakBase);
+          const actionable = settleUntilActionable(rolled, rng);
+          value = actionable.winner
+            ? actionable.winner === me
+              ? 1
+              : 0
+            : rollout(actionable, me, rng, config.rolloutTurnCap);
+        }
       } else {
         const child = new TreeNode(settled.state, getMoveOptions(settled.state));
         node.children[idx] = child;
