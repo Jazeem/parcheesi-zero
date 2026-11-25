@@ -35,8 +35,10 @@ function findMostAdvancedPawn(state: GameState, color: GameState['order'][number
 
 /** Rolls for the current player. `streakBase` is their consecutive-double
  *  count so far this turn-chain (0 for a brand new turn). Doubles are the
- *  only thing that grants another roll — captures/home do not. */
-function performRoll(state: GameState, rng: Rng, streakBase: number): GameState {
+ *  only thing that grants another roll — captures/home do not. Exported so
+ *  the AI search can draw the one genuinely random step in an otherwise
+ *  deterministic chain of settling (see settleUntilActionableOrRoll). */
+export function performRoll(state: GameState, rng: Rng, streakBase: number): GameState {
   const color = state.order[state.turnIndex];
   const [d1, d2] = rollDice(rng);
   const isDouble = d1 === d2;
@@ -73,6 +75,19 @@ export function startGame(state: GameState, rng: Rng): GameState {
   return settleUntilActionable(rollForGameStart(state, rng), rng);
 }
 
+/** Advances state to the point of needing a fresh roll — the current player
+ *  continuing a double streak, or the next player in turn order — WITHOUT
+ *  drawing it. Pure/deterministic: the only thing that separates this from
+ *  actually rolling is the `rng` call itself. */
+function prepareNextRoll(state: GameState): { state: GameState; streakBase: number } {
+  if (state.doubleStreak > 0) return { state, streakBase: state.doubleStreak };
+  const s = cloneState(state);
+  s.turnIndex = (s.turnIndex + 1) % s.order.length;
+  s.doubleStreak = 0;
+  s.bonusMoves = [];
+  return { state: s, streakBase: 0 };
+}
+
 /** One step of "settle toward an actionable state": forfeits a dice queue or
  *  bonus move with no legal use, or rolls for the next player / a double-chain
  *  continuation. `done` means the returned state is actionable (or the game is
@@ -98,16 +113,8 @@ function settleStep(state: GameState, rng: Rng): { state: GameState; done: boole
     return { state: next, done: false };
   }
 
-  let next: GameState;
-  if (state.doubleStreak > 0) {
-    next = performRoll(state, rng, state.doubleStreak);
-  } else {
-    let s = cloneState(state);
-    s.turnIndex = (s.turnIndex + 1) % s.order.length;
-    s.doubleStreak = 0;
-    s.bonusMoves = [];
-    next = performRoll(s, rng, 0);
-  }
+  const prepped = prepareNextRoll(state);
+  const next = performRoll(prepped.state, rng, prepped.streakBase);
   // Check right away whether the fresh roll is usable, instead of deferring to
   // the next call — otherwise a workable roll produces a redundant extra step
   // that's identical to this one (same state, re-confirmed as done next time).
@@ -116,10 +123,47 @@ function settleStep(state: GameState, rng: Rng): { state: GameState; done: boole
   return { state: next, done };
 }
 
+/** Like settleStep, but drains every deterministic forfeit in one go and
+ *  stops the instant a fresh dice roll would be needed, returning that
+ *  pre-roll state and streak base instead of drawing it. Everything up to
+ *  the point this returns `needsRoll: true` is a pure function of the input
+ *  state — no `rng` involved — which is what lets the AI's tree search share
+ *  and reuse statistics across repeated visits to the same node: replaying
+ *  the same sequence of choices always reaches the exact same state, right
+ *  up until a real dice draw is the only thing left to resolve. */
+export function settleUntilActionableOrRoll(
+  state: GameState,
+): { state: GameState; needsRoll: boolean; streakBase: number } {
+  let s = state;
+  while (true) {
+    if (s.winner) return { state: s, needsRoll: false, streakBase: 0 };
+    const color = s.order[s.turnIndex];
+
+    if (s.bonusMoves.length > 0) {
+      if (hasAnyLegalMove(s, color, [s.bonusMoves[0]])) return { state: s, needsRoll: false, streakBase: 0 };
+      const forfeited = s.bonusMoves[0];
+      s = appendLog(
+        { ...cloneState(s), bonusMoves: s.bonusMoves.slice(1) },
+        `${color} has no legal way to use the +${forfeited} bonus move — forfeited.`,
+      );
+      continue;
+    }
+
+    if (s.diceQueue.length > 0) {
+      if (hasAnyLegalMove(s, color, s.diceQueue)) return { state: s, needsRoll: false, streakBase: 0 };
+      s = appendLog({ ...cloneState(s), diceQueue: [] }, `${color} has no legal move — turn passes.`);
+      continue;
+    }
+
+    const prepped = prepareNextRoll(s);
+    return { state: prepped.state, needsRoll: true, streakBase: prepped.streakBase };
+  }
+}
+
 /** Drains forced no-op impulses (forfeited dice, forfeited bonus moves, forfeited
  *  turns) until the current player has an actual decision to make, or the game
  *  is over. Pending bonus moves always take priority over leftover dice. */
-function settleUntilActionable(state: GameState, rng: Rng): GameState {
+export function settleUntilActionable(state: GameState, rng: Rng): GameState {
   let s = state;
   while (true) {
     const step = settleStep(s, rng);

@@ -1,6 +1,13 @@
 import type { Color, GameState, Placement } from '../engine/types';
 import type { Rng } from '../engine/turn';
-import { applyTurnPlacement, getMoveOptions } from '../engine/turn';
+import {
+  applyPlacementBookkeeping,
+  applyTurnPlacement,
+  getMoveOptions,
+  performRoll,
+  settleUntilActionable,
+  settleUntilActionableOrRoll,
+} from '../engine/turn';
 import { currentColor } from '../engine/game';
 import { evaluateState, chooseGreedyPlacement } from './heuristic';
 
@@ -43,13 +50,106 @@ function rollout(start: GameState, me: Color, rng: Rng, cap: number): number {
 }
 
 /**
- * Root-level Monte Carlo search: allocates simulation budget across the
- * immediately available placements using UCB1, resolving everything beyond
- * the chosen root action (including the rest of `me`'s own future turns and
- * every opponent's turns) with a fast heuristic policy. This is the engine's
+ * A node in the deterministic decision tree for the searching player's
+ * current roll. Every edge here — spending a die, a bonus move from a
+ * capture/home, etc. — is a choice that player makes with no hidden
+ * randomness in between: replaying the same sequence of choices from the
+ * same root always reaches the exact same resulting state. That's what lets
+ * UCB1 statistics be built up and reused across iterations here, same as the
+ * classic single-root bandit this replaces, just carried on for as many of
+ * the player's own moves this roll produces as are actually searchable.
+ *
+ * The tree stops, and control hands off to a real dice draw plus the fast
+ * heuristic rollout, the instant settling would require a brand new roll —
+ * whether that's an opponent's turn or the same player continuing a double —
+ * since a fresh roll is the one place real randomness enters and visits to
+ * that edge can no longer share a single set of statistics.
+ */
+class TreeNode {
+  readonly state: GameState;
+  readonly options: Placement[];
+  readonly visits: number[];
+  readonly totals: number[];
+  readonly children: (TreeNode | undefined)[];
+  visitsTotal = 0;
+
+  constructor(state: GameState, options: Placement[]) {
+    this.state = state;
+    this.options = options;
+    this.visits = new Array(options.length).fill(0);
+    this.totals = new Array(options.length).fill(0);
+    this.children = new Array(options.length).fill(undefined);
+  }
+}
+
+function selectIndex(node: TreeNode, explorationConstant: number): number {
+  const unvisited = node.visits.findIndex((v) => v === 0);
+  if (unvisited !== -1) return unvisited;
+
+  const logTotal = Math.log(node.visitsTotal);
+  let bestIdx = 0;
+  let bestScore = -Infinity;
+  for (let i = 0; i < node.visits.length; i++) {
+    const mean = node.totals[i] / node.visits[i];
+    const ucb = mean + explorationConstant * Math.sqrt(logTotal / node.visits[i]);
+    if (ucb > bestScore) {
+      bestScore = ucb;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+/** Runs one playthrough from `node`: descends the deterministic tree for
+ *  `me`'s current roll, and — once the roll's dice/bonus moves are spent and
+ *  a new roll would be needed to continue — samples that roll for real via
+ *  `rng` and finishes with the heuristic rollout. Returns the simulated
+ *  outcome in [0, 1] from `me`'s perspective, after backpropagating it into
+ *  this node's (and all descended nodes') bandit statistics. */
+function simulate(node: TreeNode, me: Color, rng: Rng, config: MctsConfig): number {
+  const idx = selectIndex(node, config.explorationConstant);
+
+  let value: number;
+  const existingChild = node.children[idx];
+  if (existingChild) {
+    value = simulate(existingChild, me, rng, config);
+  } else {
+    const afterPlacement = applyPlacementBookkeeping(node.state, node.options[idx]);
+    if (afterPlacement.winner) {
+      value = afterPlacement.winner === me ? 1 : 0;
+    } else {
+      const settled = settleUntilActionableOrRoll(afterPlacement);
+      if (settled.needsRoll) {
+        const rolled = performRoll(settled.state, rng, settled.streakBase);
+        const actionable = settleUntilActionable(rolled, rng);
+        value = actionable.winner
+          ? actionable.winner === me
+            ? 1
+            : 0
+          : rollout(actionable, me, rng, config.rolloutTurnCap);
+      } else {
+        const child = new TreeNode(settled.state, getMoveOptions(settled.state));
+        node.children[idx] = child;
+        value = simulate(child, me, rng, config);
+      }
+    }
+  }
+
+  node.visits[idx]++;
+  node.totals[idx] += value;
+  node.visitsTotal++;
+  return value;
+}
+
+/**
+ * Monte Carlo search over the current roll's real decision tree, falling
+ * back to a fast heuristic policy for everything beyond it (the rest of the
+ * game, including every future roll of `me`'s own). This is the engine's
  * strongest bot ("superhuman" relative to casual/intermediate human play):
- * it never misreads capture odds, always finds forced moves, and bases its
- * choice on simulated outcomes rather than a one-shot snapshot evaluation.
+ * it never misreads capture odds, always finds forced moves, searches the
+ * full consequences of how it spends both dice (and any bonus moves they
+ * chain into) this roll instead of deciding them one at a time, and bases
+ * its choice on simulated outcomes rather than a one-shot snapshot evaluation.
  */
 export function mctsChoose(
   state: GameState,
@@ -60,43 +160,23 @@ export function mctsChoose(
   if (options.length === 1) return options[0];
 
   const me = currentColor(state);
-  const visits = new Array(options.length).fill(0);
-  const totals = new Array(options.length).fill(0);
+  const root = new TreeNode(state, options);
 
   const deadline = performance.now() + config.timeBudgetMs;
   let iterations = 0;
-
   while (iterations < config.maxIterations && performance.now() < deadline) {
-    let idx = visits.findIndex((v) => v === 0);
-    if (idx === -1) {
-      const logTotal = Math.log(iterations);
-      let bestScore = -Infinity;
-      for (let i = 0; i < options.length; i++) {
-        const mean = totals[i] / visits[i];
-        const ucb = mean + config.explorationConstant * Math.sqrt(logTotal / visits[i]);
-        if (ucb > bestScore) {
-          bestScore = ucb;
-          idx = i;
-        }
-      }
-    }
-
-    const next = applyTurnPlacement(state, options[idx], rng);
-    const value = next.winner ? (next.winner === me ? 1 : 0) : rollout(next, me, rng, config.rolloutTurnCap);
-
-    visits[idx]++;
-    totals[idx] += value;
+    simulate(root, me, rng, config);
     iterations++;
   }
 
   let bestIdx = 0;
   let bestMean = -Infinity;
-  for (let i = 0; i < options.length; i++) {
-    const mean = visits[i] === 0 ? -Infinity : totals[i] / visits[i];
+  for (let i = 0; i < root.options.length; i++) {
+    const mean = root.visits[i] === 0 ? -Infinity : root.totals[i] / root.visits[i];
     if (mean > bestMean) {
       bestMean = mean;
       bestIdx = i;
     }
   }
-  return options[bestIdx];
+  return root.options[bestIdx];
 }
