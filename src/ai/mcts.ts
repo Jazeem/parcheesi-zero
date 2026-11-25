@@ -21,7 +21,13 @@ export interface MctsConfig {
 export const DEFAULT_MCTS_CONFIG: MctsConfig = {
   timeBudgetMs: 900,
   maxIterations: 4000,
-  rolloutTurnCap: 700,
+  // Short on purpose: within the 900ms budget, a 700-turn cap (play to a
+  // natural finish) only completes ~170 iterations, because each one plays
+  // out ~386 placements on average. Capping much shorter trades "almost
+  // always a decisive win/loss" for "almost always the static evaluator's
+  // margin, but ~5x more samples" — benchmarked as a large, clean win (84.6%
+  // -> 93.3% vs. 3 random bots; see BENCHMARKS.md).
+  rolloutTurnCap: 60,
   explorationConstant: 1.1,
 };
 

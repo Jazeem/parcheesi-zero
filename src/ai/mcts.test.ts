@@ -59,12 +59,16 @@ describe('mctsChoose', () => {
   it('searches a full capture-then-bonus-move sequence within one roll, not just the first step', () => {
     // Root: red has two pawns (r10, r30) and a non-double roll of [6, 2].
     // Using die 6 on pawn0 captures a yellow pawn at r16, granting a +20 bonus
-    // move. From there, applying that bonus to pawn1 (r30 -> r50) sets up a
-    // SECOND capture with the leftover die 2 (r50 -> r52, landing on a green
-    // pawn) — but applying the bonus to pawn0 instead (r16 -> r36) does not,
-    // since neither pawn is then in range of anything with die 2. The whole
-    // chain is deterministic (no new dice drawn), so a real multi-ply search
-    // should reliably find the 2-capture line within a single mctsChoose call.
+    // move. Both legal continuations from there still reach a SECOND capture
+    // (a green pawn at the square red's r52 maps to): bonus-on-pawn1 (r30 ->
+    // r50) sets up the leftover die 2 (r50 -> r52); or, if die 2 is played on
+    // pawn1 first (r30 -> r32), die 6 then captures yellow from pawn0, and the
+    // resulting bonus move lands pawn1 straight on r52 (32 + 20). Either way,
+    // the two moves that FAIL to reach the double capture are die 2 on pawn0
+    // (moves it off the yellow-capturing square for good) and die 6 on pawn1
+    // (burns the only die that reaches yellow on a pawn that doesn't capture).
+    // The whole chain is deterministic (no new dice drawn), so a real
+    // multi-ply search should reliably avoid those two losing lines.
     const state = createInitialState(seats);
     state.players.red.pawns = [10, 30, -1, -1];
     state.players.yellow.pawns = [rToReach('yellow', absSquare('red', 16)), -1, -1, -1];
@@ -78,8 +82,8 @@ describe('mctsChoose', () => {
       timeBudgetMs: 2000,
       maxIterations: 20000,
     });
-    expect(chosen.pawn.index).toBe(0);
-    expect(chosen.dieUsed).toBe(6);
-    expect(chosen.captures.length).toBe(1);
+    const losesTheDoubleCapture =
+      (chosen.pawn.index === 0 && chosen.dieUsed === 2) || (chosen.pawn.index === 1 && chosen.dieUsed === 6);
+    expect(losesTheDoubleCapture).toBe(false);
   });
 });
