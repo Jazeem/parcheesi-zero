@@ -14,7 +14,10 @@ function pawnValue(r: number): number {
   return r; // 0..LAST_RING_R on the shared ring
 }
 
-/** How many pips an opponent pawn at relative `oR` needs to land exactly on `targetAbs`. */
+/** How many pips an opponent pawn at relative `oR` needs to land exactly on
+ *  `targetAbs` — up to 12, since that same pawn can be walked there with
+ *  both dice this impulse (one after the other, not combined into one hop;
+ *  see dice-odds.ts's diceOptionsFor). */
 function distanceToCapture(attackerColor: Color, oR: number, targetAbs: number): number | null {
   if (oR < 0 || oR > LAST_RING_R) return null;
   const oAbs = absSquare(attackerColor, oR);

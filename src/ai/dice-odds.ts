@@ -5,7 +5,10 @@ export const ALL_ROLLS: [number, number][] = (() => {
   return rolls;
 })();
 
-/** Every distinct "die value usable this impulse" for a given (d1,d2): d1, d2, and d1+d2. */
+/** Every distance a single pawn could end up having traveled this impulse:
+ *  d1 alone, d2 alone, or d1+d2 by playing both dice on that same pawn one
+ *  after the other (still fully legal — see engine/turn.ts — even though the
+ *  dice are never combined into one direct hop for a single move). */
 export function diceOptionsFor(d1: number, d2: number): number[] {
   return d1 === d2 ? [d1, d1 + d2] : [d1, d2, d1 + d2];
 }
@@ -13,7 +16,10 @@ export function diceOptionsFor(d1: number, d2: number): number[] {
 /**
  * Probability (0..1) that, on the opponent's very next roll, at least one of
  * their `attackerDistances` (gaps from an attacker pawn to our pawn) is
- * reachable via d1, d2, or d1+d2.
+ * reachable — via one die, or by walking the same pawn there with both.
+ * Doesn't account for a double chaining into a further roll (and so on) —
+ * that's a deliberate simplification for this fast heuristic; the MCTS
+ * search above it captures that deeper risk by actually simulating ahead.
  */
 export function captureProbability(distances: number[]): number {
   const reachable = new Set(distances.filter((d) => d >= 1 && d <= 12));
