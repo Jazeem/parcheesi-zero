@@ -11,7 +11,33 @@
  * lower-level primitives directly, one decision at a time, exactly mirroring
  * what mcts.ts's `simulate()` does at its own leaf.
  *
- * Usage: tsx scripts/generate-training-data.ts <gameCount> <seedOffset> <outFile>
+ * Usage: tsx scripts/generate-training-data.ts <gameCount> <seedOffset> <outFile> [leafEval] [explorationEpsilon]
+ *
+ * `leafEval` ('rollout' | 'network', default 'rollout') selects which bot
+ * plays all 4 seats. 'rollout' is the heuristic-dependent bot (the only
+ * option available before a value network exists — every self-play loop
+ * needs *some* way to generate its first round of data). 'network' uses the
+ * currently-trained value network instead, with zero heuristic involvement
+ * anywhere in its own decision-making (see mcts.ts's `simulate` — the
+ * heuristic's `rollout`/`chooseGreedyPlacement` are only ever called on the
+ * 'rollout' path) — this is what a genuine next self-play round (bootstrapping
+ * off the network's own play instead of the heuristic) should use.
+ *
+ * `explorationEpsilon` (default 0, i.e. off) makes each decision with more
+ * than one option use a uniformly random legal move instead of the search's
+ * own choice with this probability. This exists ONLY for self-play diversity,
+ * never for actual play/benchmarking: `leafEval: 'network'`'s move choice is
+ * fully deterministic (no rollout noise, no policy-prior randomness to
+ * perturb), so two network-driven seats playing each other repeat very
+ * similar lines game after game (only the dice differ) — round 2 of the
+ * self-play loop confirmed this collapses training diversity and made the
+ * network measurably worse (see BENCHMARKS.md). Epsilon-greedy exploration
+ * is the simplest fix: it's what Monte Carlo control methods have used for
+ * exploration since long before AlphaZero's Dirichlet-noise/temperature
+ * approach (which needs a policy network's prior to perturb — this project
+ * doesn't have one), and directly addresses the diagnosed problem — lack of
+ * state diversity in the training distribution — without touching mcts.ts
+ * or the bot used for real gameplay.
  */
 import { createInitialState } from '../src/engine/game';
 import {
@@ -39,6 +65,9 @@ interface CheckpointRow {
 const gameCount = Number(process.argv[2] ?? 4);
 const seedOffset = Number(process.argv[3] ?? 0);
 const outFile = process.argv[4] ?? `scripts/data/shard_${seedOffset}.ndjson`;
+const leafEval = (process.argv[5] ?? 'rollout') as 'rollout' | 'network';
+const explorationEpsilon = Number(process.argv[6] ?? 0);
+const config = { ...DEFAULT_MCTS_CONFIG, leafEval };
 
 const seats = COLORS.map((c) => ({ color: c, controller: 'ai' as const }));
 
@@ -57,7 +86,8 @@ for (let g = 0; g < gameCount; g++) {
   while (!state.winner && guard < 8000) {
     guard++;
     const options = getMoveOptions(state);
-    const placement = mctsChoose(state, options, rng, DEFAULT_MCTS_CONFIG);
+    const explore = options.length > 1 && rng() < explorationEpsilon;
+    const placement = explore ? options[Math.floor(rng() * options.length)] : mctsChoose(state, options, rng, config);
     const afterPlacement = applyPlacementBookkeeping(state, placement);
 
     if (afterPlacement.winner) {
@@ -95,4 +125,4 @@ for (let g = 0; g < gameCount; g++) {
   );
 }
 
-console.log(`SHARD_DONE ${JSON.stringify({ seedOffset, gameCount, totalCheckpoints, outFile })}`);
+console.log(`SHARD_DONE ${JSON.stringify({ seedOffset, gameCount, leafEval, explorationEpsilon, totalCheckpoints, outFile })}`);
