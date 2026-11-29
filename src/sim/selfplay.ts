@@ -47,6 +47,7 @@ const fastMcts: MctsConfig = {
   rolloutTurnCap: 700,
   explorationConstant: 1.1,
   leafEval: 'rollout',
+  hybridLambda: 0.5,
 };
 const strongMcts: MctsConfig = {
   timeBudgetMs: 10_000,
@@ -54,6 +55,7 @@ const strongMcts: MctsConfig = {
   rolloutTurnCap: 700,
   explorationConstant: 1.1,
   leafEval: 'rollout',
+  hybridLambda: 0.5,
 };
 
 const mctsPolicyFast: BotPolicy = (s, o, r) => mctsChoose(s, o, r, fastMcts);

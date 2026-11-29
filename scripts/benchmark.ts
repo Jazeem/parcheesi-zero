@@ -36,7 +36,7 @@
  * dice stream actually reduces.
  *
  * Usage: tsx scripts/benchmark.ts <pairCount> <seedOffset> <configA> <configB> [opponent]
- *   configA/configB: 'rollout' | 'network', or a JSON object (e.g.
+ *   configA/configB: 'rollout' | 'network' | 'hybrid', or a JSON object (e.g.
  *     '{"timeBudgetMs":2700}') of MctsConfig field overrides merged onto
  *     DEFAULT_MCTS_CONFIG — for sweeping a single knob without editing code.
  *   opponent: 'heuristic' (default) | 'random' — policy used by the other 3 seats
@@ -58,6 +58,7 @@ import { mctsChoose, DEFAULT_MCTS_CONFIG } from '../src/ai/mcts';
 const CONFIGS: Record<string, MctsConfig> = {
   rollout: DEFAULT_MCTS_CONFIG,
   network: { ...DEFAULT_MCTS_CONFIG, leafEval: 'network' },
+  hybrid: { ...DEFAULT_MCTS_CONFIG, leafEval: 'hybrid', hybridLambda: 0.5 },
 };
 
 const OPPONENTS: Record<string, BotPolicy> = {

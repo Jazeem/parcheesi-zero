@@ -22,8 +22,18 @@ export interface MctsConfig {
    *  policy (see `rollout` below). 'network' evaluates the trained value
    *  network directly on the pre-roll state, skipping the roll draw and
    *  rollout entirely — see the branch in `simulate` for why it must be the
-   *  pre-roll state specifically. */
-  leafEval: 'rollout' | 'network';
+   *  pre-roll state specifically. 'hybrid' computes both (the network's
+   *  evaluation of the pre-roll state, and the usual heuristic rollout from
+   *  the roll that follows it) and blends them with `hybridLambda` — see the
+   *  branch in `simulate` for why this is the only state shape the network
+   *  is applied to even in 'hybrid' mode (it was trained exclusively on
+   *  pre-roll states; every state rollout() itself visits mid-roll is a
+   *  different, out-of-distribution shape). */
+  leafEval: 'rollout' | 'network' | 'hybrid';
+  /** Weight on the network's evaluation when leafEval is 'hybrid': value =
+   *  hybridLambda * valueOf(preRollState) + (1 - hybridLambda) * rolloutResult.
+   *  Unused otherwise. */
+  hybridLambda: number;
 }
 
 export const DEFAULT_MCTS_CONFIG: MctsConfig = {
@@ -38,6 +48,7 @@ export const DEFAULT_MCTS_CONFIG: MctsConfig = {
   rolloutTurnCap: 60,
   explorationConstant: 1.1,
   leafEval: 'rollout',
+  hybridLambda: 0.5,
 };
 
 const HEURISTIC_NORMALIZER = 400;
@@ -143,6 +154,23 @@ function simulate(node: TreeNode, me: Color, rng: Rng, config: MctsConfig): numb
           // the roll first and evaluating after would both waste the draw
           // and evaluate a state the network was never trained to see.
           value = valueOf(settled.state, me);
+        } else if (config.leafEval === 'hybrid') {
+          // Same pre-roll state the 'network' branch above evaluates —
+          // the only shape the network was trained on — blended with the
+          // usual heuristic rollout from the roll that follows it. Unlike
+          // replacing rollout's own internal move choices with the network
+          // (every state rollout() visits mid-roll has pending dice/bonus
+          // moves, a shape the network has never seen), this applies the
+          // network only where it's in-distribution.
+          const networkValue = valueOf(settled.state, me);
+          const rolled = performRoll(settled.state, rng, settled.streakBase);
+          const actionable = settleUntilActionable(rolled, rng);
+          const rolloutValue = actionable.winner
+            ? actionable.winner === me
+              ? 1
+              : 0
+            : rollout(actionable, me, rng, config.rolloutTurnCap);
+          value = config.hybridLambda * networkValue + (1 - config.hybridLambda) * rolloutValue;
         } else {
           const rolled = performRoll(settled.state, rng, settled.streakBase);
           const actionable = settleUntilActionable(rolled, rng);

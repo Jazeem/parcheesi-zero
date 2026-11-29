@@ -97,4 +97,19 @@ describe('mctsChoose', () => {
     const chosen = mctsChoose(state, options, seededRng(3), { ...FAST_CONFIG, leafEval: 'network' });
     expect(options).toContainEqual(chosen);
   });
+
+  it("with leafEval: 'hybrid', still returns a legal placement without drawing a roll at the leaf", () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [10, 40, -1, -1];
+    state.diceQueue = [6, 2];
+    state.lastRoll = [6, 2];
+
+    const options = getMoveOptions(state);
+    const chosen = mctsChoose(state, options, seededRng(3), {
+      ...FAST_CONFIG,
+      leafEval: 'hybrid',
+      hybridLambda: 0.5,
+    });
+    expect(options).toContainEqual(chosen);
+  });
 });
