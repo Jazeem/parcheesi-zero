@@ -9,6 +9,7 @@ import {
 } from '../engine/turn';
 import { randomPolicy, heuristicPolicy } from '../ai/bots';
 import { requestAiMove } from '../ai/client';
+import { RANDOM_VALUE_MCTS_CONFIG } from '../ai/mcts';
 import type { BoardHandles } from './render';
 import { buildBoard } from './render';
 import type { Cell } from './layout';
@@ -349,6 +350,8 @@ export class App {
         placement = randomPolicy(this.state, options, browserRng);
       } else if (controller === 'heuristic') {
         placement = heuristicPolicy(this.state, options, browserRng);
+      } else if (controller === 'value-net') {
+        placement = await requestAiMove(this.state, RANDOM_VALUE_MCTS_CONFIG);
       } else {
         placement = await requestAiMove(this.state);
       }

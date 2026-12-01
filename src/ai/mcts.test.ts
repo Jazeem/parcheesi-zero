@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../engine/game';
 import { getMoveOptions } from '../engine/turn';
 import { absSquare, START_INDEX } from '../engine/board';
-import { mctsChoose, DEFAULT_MCTS_CONFIG } from './mcts';
+import { mctsChoose, finishRollToCheckpoint, DEFAULT_MCTS_CONFIG, RANDOM_VALUE_MCTS_CONFIG } from './mcts';
 
 function rToReach(color: Parameters<typeof absSquare>[0], abs: number): number {
   return (((abs - START_INDEX[color]) % 68) + 68) % 68;
@@ -111,5 +111,61 @@ describe('mctsChoose', () => {
       hybridLambda: 0.5,
     });
     expect(options).toContainEqual(chosen);
+  });
+
+  it("with leafRolloutPolicy: 'random', still returns a legal placement", () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [10, 40, -1, -1];
+    state.diceQueue = [6, 2];
+    state.lastRoll = [6, 2];
+
+    const options = getMoveOptions(state);
+    const chosen = mctsChoose(state, options, seededRng(5), { ...FAST_CONFIG, leafRolloutPolicy: 'random' });
+    expect(options).toContainEqual(chosen);
+  });
+
+  it("with rolloutCapEval: 'network' and an immediate cap-hit, still returns a legal placement", () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [10, 40, -1, -1];
+    state.diceQueue = [6, 2];
+    state.lastRoll = [6, 2];
+
+    const options = getMoveOptions(state);
+    const chosen = mctsChoose(state, options, seededRng(13), {
+      ...FAST_CONFIG,
+      rolloutTurnCap: 1,
+      leafRolloutPolicy: 'random',
+      rolloutCapEval: 'network',
+    });
+    expect(options).toContainEqual(chosen);
+  });
+
+  it('finishRollToCheckpoint resolves every pending die/bonus move to the dice-independent pre-roll checkpoint', () => {
+    // Pending BOTH dice of a non-double roll — the exact mid-roll shape
+    // rollout()'s cap can land on, where encodeState's nextMover feature
+    // would otherwise be computed from the wrong turnIndex if fed directly
+    // to the value net without finishing the roll first.
+    const state = createInitialState(seats);
+    state.players.red.pawns = [10, 40, -1, -1];
+    state.diceQueue = [6, 2];
+    state.lastRoll = [6, 2];
+
+    const checkpoint = finishRollToCheckpoint(state, 'random', seededRng(11));
+    expect(checkpoint.diceQueue.length).toBe(0);
+    expect(checkpoint.bonusMoves.length).toBe(0);
+  });
+
+  it('RANDOM_VALUE_MCTS_CONFIG keeps DEFAULT_MCTS_CONFIG byte-identical apart from the intended fields', () => {
+    const { leafRolloutPolicy, rolloutCapEval, ...rest } = RANDOM_VALUE_MCTS_CONFIG;
+    expect(leafRolloutPolicy).toBe('random');
+    expect(rolloutCapEval).toBe('network');
+    expect(rest).toEqual({
+      timeBudgetMs: DEFAULT_MCTS_CONFIG.timeBudgetMs,
+      maxIterations: DEFAULT_MCTS_CONFIG.maxIterations,
+      rolloutTurnCap: DEFAULT_MCTS_CONFIG.rolloutTurnCap,
+      explorationConstant: DEFAULT_MCTS_CONFIG.explorationConstant,
+      leafEval: DEFAULT_MCTS_CONFIG.leafEval,
+      hybridLambda: DEFAULT_MCTS_CONFIG.hybridLambda,
+    });
   });
 });

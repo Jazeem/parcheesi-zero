@@ -13,7 +13,7 @@ export type Color = (typeof COLORS)[number];
  */
 export type Pawn = number;
 
-export type Controller = 'human' | 'ai' | 'random' | 'heuristic';
+export type Controller = 'human' | 'ai' | 'random' | 'heuristic' | 'value-net';
 
 export interface PlayerState {
   color: Color;

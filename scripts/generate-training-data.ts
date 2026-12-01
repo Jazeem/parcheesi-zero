@@ -11,17 +11,22 @@
  * lower-level primitives directly, one decision at a time, exactly mirroring
  * what mcts.ts's `simulate()` does at its own leaf.
  *
- * Usage: tsx scripts/generate-training-data.ts <gameCount> <seedOffset> <outFile> [leafEval] [explorationEpsilon]
+ * Usage: tsx scripts/generate-training-data.ts <gameCount> <seedOffset> <outFile> [mode] [explorationEpsilon]
  *
- * `leafEval` ('rollout' | 'network', default 'rollout') selects which bot
- * plays all 4 seats. 'rollout' is the heuristic-dependent bot (the only
- * option available before a value network exists — every self-play loop
- * needs *some* way to generate its first round of data). 'network' uses the
- * currently-trained value network instead, with zero heuristic involvement
- * anywhere in its own decision-making (see mcts.ts's `simulate` — the
- * heuristic's `rollout`/`chooseGreedyPlacement` are only ever called on the
- * 'rollout' path) — this is what a genuine next self-play round (bootstrapping
- * off the network's own play instead of the heuristic) should use.
+ * `mode` (default 'rollout') selects what plays all 4 seats:
+ *   - 'random': no search at all — every decision picks uniformly among
+ *     legal options (bots.ts's randomPolicy). Zero hand-crafted logic
+ *     anywhere, zero search budget needed — this is round 0 of the
+ *     from-scratch value-net bootstrap (see RANDOM_VALUE_MCTS_CONFIG in
+ *     mcts.ts): the first round of training data has to come from
+ *     *something*, and this is the "no injected knowledge at all" option.
+ *   - 'rollout' | 'network' | 'hybrid': named MctsConfig presets (same
+ *     meaning as benchmark.ts's CONFIGS), run through mctsChoose.
+ *   - a raw JSON MctsConfig override (e.g.
+ *     '{"leafRolloutPolicy":"random","rolloutCapEval":"network"}'), merged
+ *     onto DEFAULT_MCTS_CONFIG and run through mctsChoose — this is what
+ *     round 1+ of the from-scratch bootstrap uses, self-playing with the
+ *     current best bot instead of the original heuristic.
  *
  * `explorationEpsilon` (default 0, i.e. off) makes each decision with more
  * than one option use a uniformly random legal move instead of the search's
@@ -51,8 +56,22 @@ import {
 import type { GameState } from '../src/engine/types';
 import { COLORS } from '../src/engine/types';
 import { mulberry32 } from '../src/engine/rng';
-import { mctsChoose, DEFAULT_MCTS_CONFIG } from '../src/ai/mcts';
+import { mctsChoose, DEFAULT_MCTS_CONFIG, type MctsConfig } from '../src/ai/mcts';
+import { randomPolicy } from '../src/ai/bots';
 import { appendFileSync, writeFileSync } from 'fs';
+
+const CONFIGS: Record<string, MctsConfig> = {
+  rollout: DEFAULT_MCTS_CONFIG,
+  network: { ...DEFAULT_MCTS_CONFIG, leafEval: 'network' },
+  hybrid: { ...DEFAULT_MCTS_CONFIG, leafEval: 'hybrid', hybridLambda: 0.5 },
+};
+
+function resolveConfig(name: string): MctsConfig {
+  if (name.startsWith('{')) return { ...DEFAULT_MCTS_CONFIG, ...JSON.parse(name) };
+  const c = CONFIGS[name];
+  if (!c) throw new Error(`Unknown mode: ${name}`);
+  return c;
+}
 
 interface CheckpointRow {
   players: GameState['players'];
@@ -65,9 +84,10 @@ interface CheckpointRow {
 const gameCount = Number(process.argv[2] ?? 4);
 const seedOffset = Number(process.argv[3] ?? 0);
 const outFile = process.argv[4] ?? `scripts/data/shard_${seedOffset}.ndjson`;
-const leafEval = (process.argv[5] ?? 'rollout') as 'rollout' | 'network';
+const mode = process.argv[5] ?? 'rollout';
 const explorationEpsilon = Number(process.argv[6] ?? 0);
-const config = { ...DEFAULT_MCTS_CONFIG, leafEval };
+const isRandomMode = mode === 'random';
+const config = isRandomMode ? null : resolveConfig(mode);
 
 const seats = COLORS.map((c) => ({ color: c, controller: 'ai' as const }));
 
@@ -86,8 +106,15 @@ for (let g = 0; g < gameCount; g++) {
   while (!state.winner && guard < 8000) {
     guard++;
     const options = getMoveOptions(state);
-    const explore = options.length > 1 && rng() < explorationEpsilon;
-    const placement = explore ? options[Math.floor(rng() * options.length)] : mctsChoose(state, options, rng, config);
+    let placement;
+    if (isRandomMode) {
+      // No search at all, no exploration-epsilon logic needed — every
+      // decision is already uniformly random.
+      placement = randomPolicy(state, options, rng);
+    } else {
+      const explore = options.length > 1 && rng() < explorationEpsilon;
+      placement = explore ? options[Math.floor(rng() * options.length)] : mctsChoose(state, options, rng, config!);
+    }
     const afterPlacement = applyPlacementBookkeeping(state, placement);
 
     if (afterPlacement.winner) {
@@ -125,4 +152,4 @@ for (let g = 0; g < gameCount; g++) {
   );
 }
 
-console.log(`SHARD_DONE ${JSON.stringify({ seedOffset, gameCount, leafEval, explorationEpsilon, totalCheckpoints, outFile })}`);
+console.log(`SHARD_DONE ${JSON.stringify({ seedOffset, gameCount, mode, explorationEpsilon, totalCheckpoints, outFile })}`);

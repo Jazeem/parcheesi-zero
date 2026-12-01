@@ -10,6 +10,7 @@ import {
 } from '../engine/turn';
 import { currentColor } from '../engine/game';
 import { evaluateState, chooseGreedyPlacement } from './heuristic';
+import { randomPolicy } from './bots';
 import { valueOf } from './value-net';
 
 export interface MctsConfig {
@@ -18,12 +19,12 @@ export interface MctsConfig {
   rolloutTurnCap: number;
   explorationConstant: number;
   /** How a leaf (a state where a new dice roll would be needed to continue)
-   *  is valued. 'rollout' plays out the rest of the game with the heuristic
-   *  policy (see `rollout` below). 'network' evaluates the trained value
-   *  network directly on the pre-roll state, skipping the roll draw and
-   *  rollout entirely — see the branch in `simulate` for why it must be the
-   *  pre-roll state specifically. 'hybrid' computes both (the network's
-   *  evaluation of the pre-roll state, and the usual heuristic rollout from
+   *  is valued. 'rollout' plays out the rest of the game with
+   *  `leafRolloutPolicy` (see `rollout` below). 'network' evaluates the
+   *  trained value network directly on the pre-roll state, skipping the roll
+   *  draw and rollout entirely — see the branch in `simulate` for why it must
+   *  be the pre-roll state specifically. 'hybrid' computes both (the
+   *  network's evaluation of the pre-roll state, and the usual rollout from
    *  the roll that follows it) and blends them with `hybridLambda` — see the
    *  branch in `simulate` for why this is the only state shape the network
    *  is applied to even in 'hybrid' mode (it was trained exclusively on
@@ -34,6 +35,28 @@ export interface MctsConfig {
    *  hybridLambda * valueOf(preRollState) + (1 - hybridLambda) * rolloutResult.
    *  Unused otherwise. */
   hybridLambda: number;
+  /** Which policy picks each move inside rollout()'s own playout loop —
+   *  independent of leafEval/rolloutCapEval. 'heuristic' is
+   *  chooseGreedyPlacement (unchanged, used by DEFAULT_MCTS_CONFIG — the live
+   *  bot). 'random' picks uniformly among legal options (bots.ts's
+   *  randomPolicy) — zero hand-crafted logic, used by the from-scratch
+   *  value-net bootstrap track (see RANDOM_VALUE_MCTS_CONFIG). */
+  leafRolloutPolicy: 'heuristic' | 'random';
+  /** How rollout() scores the state it lands on once rolloutTurnCap is hit
+   *  without a winner. 'heuristic' (default, byte-identical to today) scores
+   *  wherever the cap happens to land, mid-roll or not — evaluateState
+   *  doesn't read turnIndex/doubleStreak so this is always safe. 'network' is
+   *  NOT safe to apply at an arbitrary mid-roll state: encodeState's
+   *  nextMover feature (features.ts) is only correct at the dice-independent
+   *  pre-roll checkpoint (doubleStreak>0 ? order[turnIndex] :
+   *  order[turnIndex+1] — this formula silently points at the WRONG player on
+   *  a non-double mid-roll state). So 'network' instead finishes the current
+   *  roll's remaining deterministic decisions (ignoring the cap for a few
+   *  extra steps — at most ~5-6, two dice plus any bonus-move chain) via
+   *  finishRollToCheckpoint until settleUntilActionableOrRoll reports
+   *  needsRoll, THEN forwards valueOf there — the only state shape its
+   *  features are valid for. */
+  rolloutCapEval: 'heuristic' | 'network';
 }
 
 export const DEFAULT_MCTS_CONFIG: MctsConfig = {
@@ -49,6 +72,21 @@ export const DEFAULT_MCTS_CONFIG: MctsConfig = {
   explorationConstant: 1.1,
   leafEval: 'rollout',
   hybridLambda: 0.5,
+  leafRolloutPolicy: 'heuristic',
+  rolloutCapEval: 'heuristic',
+};
+
+/** From-scratch value-net bootstrap track: no hand-crafted logic anywhere in
+ *  the bot's own internals. Rollout plays out purely randomly (same
+ *  rolloutTurnCap: 60 horizon as DEFAULT_MCTS_CONFIG), only consulting the
+ *  trained value network as a last resort if the game hasn't concluded by
+ *  then. See BENCHMARKS.md for round-by-round results. Does not replace
+ *  DEFAULT_MCTS_CONFIG (the live bot) unless/until a round of this clearly
+ *  beats it. */
+export const RANDOM_VALUE_MCTS_CONFIG: MctsConfig = {
+  ...DEFAULT_MCTS_CONFIG,
+  leafRolloutPolicy: 'random',
+  rolloutCapEval: 'network',
 };
 
 const HEURISTIC_NORMALIZER = 400;
@@ -57,20 +95,57 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
-/** Plays a state out to completion (or a turn cap) using the heuristic policy
- *  for every seat, and returns a value in [0, 1] from `me`'s perspective. */
-function rollout(start: GameState, me: Color, rng: Rng, cap: number): number {
+function pickRolloutMove(s: GameState, options: Placement[], rng: Rng, policy: MctsConfig['leafRolloutPolicy']): Placement {
+  return policy === 'random' ? randomPolicy(s, options, rng) : chooseGreedyPlacement(s, options, rng);
+}
+
+/** From a state with pending dice/bonus moves still unresolved, plays out the
+ *  rest of THIS roll only (via `policy`, no new dice drawn) until the
+ *  dice-independent pre-roll checkpoint is reached (or a winner appears).
+ *  Exported so it's directly unit-testable without mocks. */
+export function finishRollToCheckpoint(start: GameState, policy: MctsConfig['leafRolloutPolicy'], rng: Rng): GameState {
+  let s = start;
+  let guard = 0;
+  while (guard++ < 20) {
+    const options = getMoveOptions(s);
+    if (options.length === 0) break;
+    const chosen = pickRolloutMove(s, options, rng, policy);
+    const after = applyPlacementBookkeeping(s, chosen);
+    if (after.winner) return after;
+    const settled = settleUntilActionableOrRoll(after);
+    if (settled.needsRoll) return settled.state;
+    s = settled.state;
+  }
+  return s;
+}
+
+/** Plays a state out to completion (or a turn cap) using `policy` for every
+ *  seat, and returns a value in [0, 1] from `me`'s perspective. */
+function rollout(
+  start: GameState,
+  me: Color,
+  rng: Rng,
+  cap: number,
+  policy: MctsConfig['leafRolloutPolicy'],
+  capEval: MctsConfig['rolloutCapEval'],
+): number {
   let s = start;
   let turns = 0;
   while (!s.winner && turns < cap) {
     turns++;
     const options = getMoveOptions(s);
     if (options.length === 0) break; // should not happen; settleUntilActionable guarantees a move
-    const chosen = chooseGreedyPlacement(s, options, rng);
+    const chosen = pickRolloutMove(s, options, rng, policy);
     s = applyTurnPlacement(s, chosen, rng);
   }
   if (s.winner === me) return 1;
   if (s.winner) return 0;
+  if (capEval === 'network') {
+    const checkpoint = finishRollToCheckpoint(s, policy, rng);
+    if (checkpoint.winner === me) return 1;
+    if (checkpoint.winner) return 0;
+    return valueOf(checkpoint, me);
+  }
   const margin = evaluateState(s, me);
   return 0.5 + clamp(margin / HEURISTIC_NORMALIZER, -0.5, 0.5);
 }
@@ -169,7 +244,7 @@ function simulate(node: TreeNode, me: Color, rng: Rng, config: MctsConfig): numb
             ? actionable.winner === me
               ? 1
               : 0
-            : rollout(actionable, me, rng, config.rolloutTurnCap);
+            : rollout(actionable, me, rng, config.rolloutTurnCap, config.leafRolloutPolicy, config.rolloutCapEval);
           value = config.hybridLambda * networkValue + (1 - config.hybridLambda) * rolloutValue;
         } else {
           const rolled = performRoll(settled.state, rng, settled.streakBase);
@@ -178,7 +253,7 @@ function simulate(node: TreeNode, me: Color, rng: Rng, config: MctsConfig): numb
             ? actionable.winner === me
               ? 1
               : 0
-            : rollout(actionable, me, rng, config.rolloutTurnCap);
+            : rollout(actionable, me, rng, config.rolloutTurnCap, config.leafRolloutPolicy, config.rolloutCapEval);
         }
       } else {
         const child = new TreeNode(settled.state, getMoveOptions(settled.state));

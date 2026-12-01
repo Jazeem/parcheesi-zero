@@ -1,14 +1,15 @@
 import type { Color, GameState } from '../engine/types';
-import { YARD, HOME, HOME_ENTRANCE, LAST_RING_R } from '../engine/types';
-import { absSquare, isSafeAbs, START_INDEX } from '../engine/board';
-import { isPawnInBlockade } from '../engine/rules';
+import { YARD, HOME, HOME_ENTRANCE, HOME_COLUMN_LENGTH, LAST_RING_R, FULL_TRACK } from '../engine/types';
+import { absSquare, START_INDEX } from '../engine/board';
 
-const FEATURES_PER_PAWN = 8;
-const PAWNS_PER_PLAYER = 4;
 const PLAYER_COUNT = 4;
+const RING_SQUARES = FULL_TRACK; // 68 shared-ring squares
 
-/** 4 players x 4 pawns x 8 features, + a 4-way next-mover one-hot, + 1 doubleStreak scalar. */
-export const FEATURE_COUNT = PLAYER_COUNT * PAWNS_PER_PLAYER * FEATURES_PER_PAWN + PLAYER_COUNT + 1;
+/** 68 ring squares x 4 (rotated) players, + 7 home-column depths x 4 players,
+ *  + a yard count and a finished count per player, + a 4-way next-mover
+ *  one-hot, + 1 doubleStreak scalar. */
+export const FEATURE_COUNT =
+  RING_SQUARES * PLAYER_COUNT + HOME_COLUMN_LENGTH * PLAYER_COUNT + PLAYER_COUNT + PLAYER_COUNT + PLAYER_COUNT + 1;
 
 /** `perspective` first, then the rest of `state.order` in turn-sequence order
  *  (not the fixed COLORS order) — so the same input slot always means "me"
@@ -21,53 +22,61 @@ function rotatedOrder(state: GameState, perspective: Color): Color[] {
   return rotated;
 }
 
-/** 8 features for one pawn: 4 mutually-exclusive region flags (yard/ring/home
- *  column/finished), a progress-within-region scalar, a perspective-frame
- *  absolute ring position (lets the network relate pawns of different colors
- *  on one shared scale instead of requiring it to infer each color's own
- *  START_INDEX offset from outcomes alone), a blockade-membership flag, and
- *  an on-a-safe-square flag. The last three are 0 off the shared ring, where
- *  they don't apply. */
-function encodePawn(state: GameState, color: Color, index: number, perspective: Color): number[] {
-  const r = state.players[color].pawns[index];
-  const inYard = r === YARD ? 1 : 0;
-  const onRing = r >= 0 && r <= LAST_RING_R ? 1 : 0;
-  const inHomeColumn = r >= HOME_ENTRANCE && r < HOME ? 1 : 0;
-  const finished = r === HOME ? 1 : 0;
-
-  let regionProgress = 0;
-  if (onRing) regionProgress = r / LAST_RING_R;
-  else if (inHomeColumn) regionProgress = (r - HOME_ENTRANCE) / (HOME - HOME_ENTRANCE);
-
-  let perspectiveAbs = 0;
-  let blockade = 0;
-  let safe = 0;
-  if (onRing) {
-    const abs = absSquare(color, r);
-    perspectiveAbs = ((abs - START_INDEX[perspective] + 68) % 68) / 67;
-    blockade = isPawnInBlockade(state, color, index) ? 1 : 0;
-    safe = isSafeAbs(abs) ? 1 : 0;
-  }
-
-  return [inYard, onRing, inHomeColumn, finished, regionProgress, perspectiveAbs, blockade, safe];
-}
-
 /** Encodes `state` from `perspective`'s point of view, for use as a value
  *  network's input. Only ever called at a dice-independent checkpoint (see
  *  settleUntilActionableOrRoll in engine/turn.ts) — `diceQueue`/`bonusMoves`
  *  are always empty there, so they carry no information and are excluded.
- *  "Which rotated slot moves next" and that mover's `doubleStreak`, by
- *  contrast, ARE already fully determined pre-roll (not random) and are
- *  included as the two global features. Pure: never mutates `state`. */
+ *
+ *  The shared ring is a board-occupancy grid (one slot per physical square x
+ *  rotated-player), not a per-pawn feature list. This makes two useful
+ *  invariances explicit instead of something the net has to infer from data:
+ *  individual pawns of the same color are interchangeable (a fixed pawn-index
+ *  scheme would force the net to learn that pawn0=5,pawn1=10 and
+ *  pawn0=10,pawn1=5 mean the same thing), and a square's identity (e.g.
+ *  whether it's safe) is implicit in which input slot lights up rather than
+ *  needing its own flag. Square indices are perspective-relative (0 = my own
+ *  start square), matching the old perspectiveAbs rotation, so the
+ *  representation doesn't depend on which physical seat `perspective` sits
+ *  in. Each slot holds 0 (empty), 0.5 (one pawn), or 1 (a blockade — the
+ *  maximum two same-color pawns ever share a square).
+ *
+ *  The yard, home column, and finished counts have no cross-player spatial
+ *  interaction (captures/blockades only happen on the shared ring), so they
+ *  stay simple per-player counts instead of a grid. */
 export function encodeState(state: GameState, perspective: Color): number[] {
   const rotated = rotatedOrder(state, perspective);
-  const features: number[] = [];
 
-  for (const color of rotated) {
-    for (let i = 0; i < PAWNS_PER_PLAYER; i++) {
-      features.push(...encodePawn(state, color, i, perspective));
+  const ringCounts: number[][] = Array.from({ length: RING_SQUARES }, () => new Array(PLAYER_COUNT).fill(0));
+  const homeCounts: number[][] = Array.from({ length: HOME_COLUMN_LENGTH }, () => new Array(PLAYER_COUNT).fill(0));
+  const yardCounts = new Array(PLAYER_COUNT).fill(0);
+  const finishedCounts = new Array(PLAYER_COUNT).fill(0);
+
+  for (let slot = 0; slot < rotated.length; slot++) {
+    const color = rotated[slot];
+    for (const r of state.players[color].pawns) {
+      if (r === YARD) {
+        yardCounts[slot]++;
+      } else if (r >= 0 && r <= LAST_RING_R) {
+        const abs = absSquare(color, r);
+        const relSquare = (abs - START_INDEX[perspective] + FULL_TRACK) % FULL_TRACK;
+        ringCounts[relSquare][slot]++;
+      } else if (r >= HOME_ENTRANCE && r < HOME) {
+        homeCounts[r - HOME_ENTRANCE][slot]++;
+      } else if (r === HOME) {
+        finishedCounts[slot]++;
+      }
     }
   }
+
+  const features: number[] = [];
+  for (let sq = 0; sq < RING_SQUARES; sq++) {
+    for (let slot = 0; slot < PLAYER_COUNT; slot++) features.push(Math.min(ringCounts[sq][slot] / 2, 1));
+  }
+  for (let d = 0; d < HOME_COLUMN_LENGTH; d++) {
+    for (let slot = 0; slot < PLAYER_COUNT; slot++) features.push(homeCounts[d][slot] / 4);
+  }
+  for (let slot = 0; slot < PLAYER_COUNT; slot++) features.push(yardCounts[slot] / 4);
+  for (let slot = 0; slot < PLAYER_COUNT; slot++) features.push(finishedCounts[slot] / 4);
 
   const nextMover =
     state.doubleStreak > 0 ? state.order[state.turnIndex] : state.order[(state.turnIndex + 1) % state.order.length];

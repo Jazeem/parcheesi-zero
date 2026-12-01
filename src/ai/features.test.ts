@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../engine/game';
+import { absSquare, START_INDEX } from '../engine/board';
 import { encodeState, FEATURE_COUNT } from './features';
 
 const seats = [
@@ -9,103 +10,69 @@ const seats = [
   { color: 'green' as const, controller: 'ai' as const },
 ];
 
-// Layout per pawn (see encodePawn in features.ts): [inYard, onRing,
-// inHomeColumn, finished, regionProgress, perspectiveAbs, blockade, safe].
-const PAWN_FEATURES = 8;
+const RING_SQUARES = 68;
+const HOME_COLUMN_LENGTH = 7;
+const RING_BLOCK = RING_SQUARES * 4;
+const HOME_BLOCK = HOME_COLUMN_LENGTH * 4;
+const YARD_OFFSET = RING_BLOCK + HOME_BLOCK;
+const FINISHED_OFFSET = YARD_OFFSET + 4;
+const NEXT_MOVER_OFFSET = FINISHED_OFFSET + 4;
 
-function pawnSlice(features: number[], playerSlot: number, pawnIndex: number): number[] {
-  const start = (playerSlot * 4 + pawnIndex) * PAWN_FEATURES;
-  return features.slice(start, start + PAWN_FEATURES);
+function ringSlot(features: number[], square: number, playerSlot: number): number {
+  return features[square * 4 + playerSlot];
+}
+
+function homeSlot(features: number[], depth: number, playerSlot: number): number {
+  return features[RING_BLOCK + depth * 4 + playerSlot];
+}
+
+function occupiedRingSquare(features: number[], playerSlot: number): number {
+  for (let sq = 0; sq < RING_SQUARES; sq++) {
+    if (ringSlot(features, sq, playerSlot) > 0) return sq;
+  }
+  return -1;
 }
 
 describe('encodeState', () => {
   it('produces exactly FEATURE_COUNT numbers', () => {
     const state = createInitialState(seats);
     expect(encodeState(state, 'red').length).toBe(FEATURE_COUNT);
-    expect(FEATURE_COUNT).toBe(4 * 4 * 8 + 4 + 1);
+    expect(FEATURE_COUNT).toBe(68 * 4 + 7 * 4 + 4 + 4 + 4 + 1);
   });
 
-  it('flags a yard pawn (r = -1) correctly and zeroes the ring-only features', () => {
+  it('puts a yard pawn only in the yard count, touching no ring/home/finished slot', () => {
     const state = createInitialState(seats);
     state.players.red.pawns = [-1, -1, -1, -1];
-    const [inYard, onRing, inHomeColumn, finished, regionProgress, perspectiveAbs, blockade, safe] = pawnSlice(
-      encodeState(state, 'red'),
-      0,
-      0,
-    );
-    expect(inYard).toBe(1);
-    expect(onRing).toBe(0);
-    expect(inHomeColumn).toBe(0);
-    expect(finished).toBe(0);
-    expect(regionProgress).toBe(0);
-    expect(perspectiveAbs).toBe(0);
-    expect(blockade).toBe(0);
-    expect(safe).toBe(0);
+    const features = encodeState(state, 'red');
+    expect(features[YARD_OFFSET + 0]).toBeCloseTo(1, 10); // 4/4
+    expect(features[FINISHED_OFFSET + 0]).toBe(0);
+    expect(features.slice(0, RING_BLOCK).every((v) => v === 0)).toBe(true);
+    expect(features.slice(RING_BLOCK, YARD_OFFSET).every((v) => v === 0)).toBe(true);
   });
 
-  it('flags r = 0 (own start square) as on-ring with zero progress and safe', () => {
+  it('places a lone pawn at r=0 (own start) on perspective-relative ring square 0 at half value', () => {
     const state = createInitialState(seats);
     state.players.red.pawns = [0, -1, -1, -1];
-    const [inYard, onRing, inHomeColumn, finished, regionProgress, , , safe] = pawnSlice(
-      encodeState(state, 'red'),
-      0,
-      0,
-    );
-    expect(inYard).toBe(0);
-    expect(onRing).toBe(1);
-    expect(inHomeColumn).toBe(0);
-    expect(finished).toBe(0);
-    expect(regionProgress).toBe(0);
-    expect(safe).toBe(1);
+    const features = encodeState(state, 'red');
+    expect(ringSlot(features, 0, 0)).toBeCloseTo(0.5, 10);
+    expect(features[YARD_OFFSET + 0]).toBeCloseTo(3 / 4, 10);
   });
 
-  it('flags r = 63 (last ring square) as on-ring with progress 1', () => {
+  it('places a lone pawn at r=63 (last ring square) on relative square 63', () => {
     const state = createInitialState(seats);
     state.players.red.pawns = [63, -1, -1, -1];
-    const [, onRing, inHomeColumn, , regionProgress] = pawnSlice(encodeState(state, 'red'), 0, 0);
-    expect(onRing).toBe(1);
-    expect(inHomeColumn).toBe(0);
-    expect(regionProgress).toBe(1);
+    const features = encodeState(state, 'red');
+    expect(ringSlot(features, 63, 0)).toBeCloseTo(0.5, 10);
   });
 
-  it('flags r = 64 (first home-column square) as in-home-column with zero progress', () => {
+  it('marks a blockade (two own pawns on one ring square) as the full value 1', () => {
     const state = createInitialState(seats);
-    state.players.red.pawns = [64, -1, -1, -1];
-    const [, onRing, inHomeColumn, finished, regionProgress] = pawnSlice(encodeState(state, 'red'), 0, 0);
-    expect(onRing).toBe(0);
-    expect(inHomeColumn).toBe(1);
-    expect(finished).toBe(0);
-    expect(regionProgress).toBe(0);
+    state.players.red.pawns = [10, 10, -1, -1];
+    const features = encodeState(state, 'red');
+    expect(ringSlot(features, 10, 0)).toBeCloseTo(1, 10);
   });
 
-  it('flags r = 70 (last home-column square, one short of finished) as in-home-column with progress 6/7', () => {
-    const state = createInitialState(seats);
-    state.players.red.pawns = [70, -1, -1, -1];
-    const [, , inHomeColumn, finished, regionProgress] = pawnSlice(encodeState(state, 'red'), 0, 0);
-    expect(inHomeColumn).toBe(1);
-    expect(finished).toBe(0);
-    expect(regionProgress).toBeCloseTo(6 / 7, 10);
-  });
-
-  it('flags r = 71 (home/finished) as finished, with every ring-only feature zeroed', () => {
-    const state = createInitialState(seats);
-    state.players.red.pawns = [71, -1, -1, -1];
-    const [inYard, onRing, inHomeColumn, finished, regionProgress, perspectiveAbs, blockade, safe] = pawnSlice(
-      encodeState(state, 'red'),
-      0,
-      0,
-    );
-    expect(inYard).toBe(0);
-    expect(onRing).toBe(0);
-    expect(inHomeColumn).toBe(0);
-    expect(finished).toBe(1);
-    expect(regionProgress).toBe(0);
-    expect(perspectiveAbs).toBe(0);
-    expect(blockade).toBe(0);
-    expect(safe).toBe(0);
-  });
-
-  it('gives two different colors sitting on the same physical square the same perspectiveAbs value', () => {
+  it('gives two different colors sitting on the same physical square the same relative ring slot', () => {
     const state = createInitialState(seats);
     // abs 10 is reachable by both blue (r=10) and red (r=61), and isn't a safe square.
     state.players.blue.pawns = [10, -1, -1, -1];
@@ -113,22 +80,40 @@ describe('encodeState', () => {
     const features = encodeState(state, 'yellow');
     // order is [red, blue, yellow, green]; from yellow's perspective, rotated
     // slots are [yellow, green, red, blue] -> blue is slot 3, red is slot 2.
-    const [, , , , , perspectiveAbsBlue] = pawnSlice(features, 3, 0);
-    const [, , , , , perspectiveAbsRed] = pawnSlice(features, 2, 0);
-    expect(perspectiveAbsBlue).toBeCloseTo(perspectiveAbsRed, 10);
+    let blueSquare = -1;
+    let redSquare = -1;
+    for (let sq = 0; sq < RING_SQUARES; sq++) {
+      if (ringSlot(features, sq, 3) > 0) blueSquare = sq;
+      if (ringSlot(features, sq, 2) > 0) redSquare = sq;
+    }
+    expect(blueSquare).toBe(redSquare);
   });
 
-  it('flags blockade membership only for a pawn sharing its ring square with another of the same color', () => {
+  it('places a pawn at r=64 (first home-column square) at home depth 0, zero ring/finished', () => {
     const state = createInitialState(seats);
-    state.players.red.pawns = [10, 10, -1, -1];
+    state.players.red.pawns = [64, -1, -1, -1];
     const features = encodeState(state, 'red');
-    const [, , , , , , blockade0] = pawnSlice(features, 0, 0);
-    const [, , , , , , blockade1] = pawnSlice(features, 0, 1);
-    expect(blockade0).toBe(1);
-    expect(blockade1).toBe(1);
+    expect(homeSlot(features, 0, 0)).toBeCloseTo(1 / 4, 10);
+    expect(features.slice(0, RING_BLOCK).every((v) => v === 0)).toBe(true);
+    expect(features[FINISHED_OFFSET + 0]).toBe(0);
   });
 
-  it('rotates players so perspective is always slot 0, in state.order sequence', () => {
+  it('places a pawn at r=70 (last home-column square) at home depth 6', () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [70, -1, -1, -1];
+    const features = encodeState(state, 'red');
+    expect(homeSlot(features, 6, 0)).toBeCloseTo(1 / 4, 10);
+  });
+
+  it('counts r=71 (home/finished) only in the finished count, touching no ring/home slot', () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [71, -1, -1, -1];
+    const features = encodeState(state, 'red');
+    expect(features[FINISHED_OFFSET + 0]).toBeCloseTo(1 / 4, 10);
+    expect(features.slice(0, YARD_OFFSET).every((v) => v === 0)).toBe(true);
+  });
+
+  it('rotates players so perspective is always slot 0, in state.order sequence, with perspective-relative squares', () => {
     const state = createInitialState(seats);
     state.players.red.pawns = [5, -1, -1, -1];
     state.players.blue.pawns = [6, -1, -1, -1];
@@ -137,16 +122,20 @@ describe('encodeState', () => {
     // order is [red, blue, yellow, green] (see `seats` above).
     const fromRed = encodeState(state, 'red');
     const fromYellow = encodeState(state, 'yellow');
+
+    const rel = (color: 'red' | 'blue' | 'yellow' | 'green', r: number, perspective: 'red' | 'yellow') =>
+      (absSquare(color, r) - START_INDEX[perspective] + 68) % 68;
+
     // From red: slot0=red(r5), slot1=blue(r6), slot2=yellow(r7), slot3=green(r8).
-    expect(pawnSlice(fromRed, 0, 0)[4]).toBeCloseTo(5 / 63, 10);
-    expect(pawnSlice(fromRed, 1, 0)[4]).toBeCloseTo(6 / 63, 10);
-    expect(pawnSlice(fromRed, 2, 0)[4]).toBeCloseTo(7 / 63, 10);
-    expect(pawnSlice(fromRed, 3, 0)[4]).toBeCloseTo(8 / 63, 10);
+    expect(occupiedRingSquare(fromRed, 0)).toBe(rel('red', 5, 'red'));
+    expect(occupiedRingSquare(fromRed, 1)).toBe(rel('blue', 6, 'red'));
+    expect(occupiedRingSquare(fromRed, 2)).toBe(rel('yellow', 7, 'red'));
+    expect(occupiedRingSquare(fromRed, 3)).toBe(rel('green', 8, 'red'));
     // From yellow: slot0=yellow(r7), slot1=green(r8), slot2=red(r5), slot3=blue(r6).
-    expect(pawnSlice(fromYellow, 0, 0)[4]).toBeCloseTo(7 / 63, 10);
-    expect(pawnSlice(fromYellow, 1, 0)[4]).toBeCloseTo(8 / 63, 10);
-    expect(pawnSlice(fromYellow, 2, 0)[4]).toBeCloseTo(5 / 63, 10);
-    expect(pawnSlice(fromYellow, 3, 0)[4]).toBeCloseTo(6 / 63, 10);
+    expect(occupiedRingSquare(fromYellow, 0)).toBe(rel('yellow', 7, 'yellow'));
+    expect(occupiedRingSquare(fromYellow, 1)).toBe(rel('green', 8, 'yellow'));
+    expect(occupiedRingSquare(fromYellow, 2)).toBe(rel('red', 5, 'yellow'));
+    expect(occupiedRingSquare(fromYellow, 3)).toBe(rel('blue', 6, 'yellow'));
   });
 
   it('one-hots exactly the color that moves next: the following color in turn order when doubleStreak is 0', () => {
@@ -154,7 +143,7 @@ describe('encodeState', () => {
     state.turnIndex = 0; // red's turn
     state.doubleStreak = 0;
     const features = encodeState(state, 'red');
-    const nextMoverOneHot = features.slice(4 * 4 * 8, 4 * 4 * 8 + 4);
+    const nextMoverOneHot = features.slice(NEXT_MOVER_OFFSET, NEXT_MOVER_OFFSET + 4);
     // order = [red, blue, yellow, green]; next mover (doubleStreak 0) is blue -> rotated slot 1 from red.
     expect(nextMoverOneHot).toEqual([0, 1, 0, 0]);
   });
@@ -164,7 +153,7 @@ describe('encodeState', () => {
     state.turnIndex = 0; // red's turn
     state.doubleStreak = 1;
     const features = encodeState(state, 'red');
-    const nextMoverOneHot = features.slice(4 * 4 * 8, 4 * 4 * 8 + 4);
+    const nextMoverOneHot = features.slice(NEXT_MOVER_OFFSET, NEXT_MOVER_OFFSET + 4);
     // continuing player is red itself -> rotated slot 0 from red's own perspective.
     expect(nextMoverOneHot).toEqual([1, 0, 0, 0]);
     expect(features[features.length - 1]).toBeCloseTo(0.5, 10); // doubleStreak 1 / 2

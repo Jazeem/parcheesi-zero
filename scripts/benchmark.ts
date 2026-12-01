@@ -53,12 +53,13 @@ import { mulberry32 } from '../src/engine/rng';
 import type { BotPolicy } from '../src/ai/bots';
 import { heuristicPolicy, randomPolicy } from '../src/ai/bots';
 import type { MctsConfig } from '../src/ai/mcts';
-import { mctsChoose, DEFAULT_MCTS_CONFIG } from '../src/ai/mcts';
+import { mctsChoose, DEFAULT_MCTS_CONFIG, RANDOM_VALUE_MCTS_CONFIG } from '../src/ai/mcts';
 
 const CONFIGS: Record<string, MctsConfig> = {
   rollout: DEFAULT_MCTS_CONFIG,
   network: { ...DEFAULT_MCTS_CONFIG, leafEval: 'network' },
   hybrid: { ...DEFAULT_MCTS_CONFIG, leafEval: 'hybrid', hybridLambda: 0.5 },
+  randomValue: RANDOM_VALUE_MCTS_CONFIG,
 };
 
 const OPPONENTS: Record<string, BotPolicy> = {
