@@ -9,6 +9,7 @@ import type { BotPolicy } from '../ai/bots';
 import { randomPolicy, heuristicPolicy } from '../ai/bots';
 import type { MctsConfig } from '../ai/mcts';
 import { mctsChoose } from '../ai/mcts';
+import { valueOf } from '../ai/value-net';
 
 function playGame(seatPolicies: Record<Color, BotPolicy>, rng: Rng): Color | null {
   const seats = COLORS.map((c) => ({ color: c, controller: 'ai' as const }));
@@ -50,6 +51,8 @@ const fastMcts: MctsConfig = {
   hybridLambda: 0.5,
   leafRolloutPolicy: 'heuristic',
   rolloutCapEval: 'heuristic',
+  valueFn: valueOf,
+  rolloutEpsilon: 0,
 };
 const strongMcts: MctsConfig = {
   timeBudgetMs: 10_000,
@@ -60,6 +63,8 @@ const strongMcts: MctsConfig = {
   hybridLambda: 0.5,
   leafRolloutPolicy: 'heuristic',
   rolloutCapEval: 'heuristic',
+  valueFn: valueOf,
+  rolloutEpsilon: 0,
 };
 
 const mctsPolicyFast: BotPolicy = (s, o, r) => mctsChoose(s, o, r, fastMcts);

@@ -24,7 +24,7 @@ export function cloneState(state: GameState): GameState {
 /** abs squares occupied by a 2+ pawn blockade of any color. Two pawns on one
  *  square physically fill it — nothing can pass through or land on it,
  *  including another pawn of the blockade's own color. */
-function computeBlockades(state: GameState): Set<number> {
+export function computeBlockades(state: GameState): Set<number> {
   const blocked = new Set<number>();
   for (const c of COLORS) {
     const counts = new Map<number, number>();
@@ -65,6 +65,57 @@ function ownCountAt(state: GameState, color: Color, r: number, excludeIndex: num
     if (i !== excludeIndex && pr === r) n++;
   });
   return n;
+}
+
+/** For each color, how many of its own ring pawns sit on a non-safe square
+ *  that at least one opponent pawn could land on with a single die (1-6)
+ *  this turn, path permitting — Parcheesi's analog of backgammon's "blot"
+ *  exposure. Approximate by design: ignores combined-dice sum moves and the
+ *  yard-exit capture exception (a pawn leaving the yard still captures
+ *  whatever sits on the mover's own start square, even though that square is
+ *  otherwise safe) — both are rare enough next to ordinary single-die
+ *  threats that modeling them wasn't worth the complexity. */
+export function exposedPawnCounts(state: GameState): Record<Color, number> {
+  const blockades = computeBlockades(state);
+  const exposed: Record<Color, number> = { red: 0, blue: 0, yellow: 0, green: 0 };
+
+  const countAt = new Map<number, number>();
+  const colorAt = new Map<number, Color>();
+  for (const c of COLORS) {
+    for (const r of state.players[c].pawns) {
+      if (r < 0 || r > LAST_RING_R) continue;
+      const abs = absSquare(c, r);
+      countAt.set(abs, (countAt.get(abs) ?? 0) + 1);
+      colorAt.set(abs, c);
+    }
+  }
+
+  for (const [abs, count] of countAt) {
+    if (count >= 2) continue; // blockade — uncapturable, nothing can even land there
+    if (isSafeAbs(abs)) continue;
+    const color = colorAt.get(abs)!;
+    let threatened = false;
+    for (const o of COLORS) {
+      if (threatened) break;
+      if (o === color) continue;
+      for (const r of state.players[o].pawns) {
+        if (r < 0 || r > LAST_RING_R) continue;
+        for (let die = 1; die <= 6; die++) {
+          const toR = r + die;
+          if (toR > LAST_RING_R) continue;
+          if (absSquare(o, toR) !== abs) continue;
+          if (pathClear(blockades, o, r, toR)) {
+            threatened = true;
+            break;
+          }
+        }
+        if (threatened) break;
+      }
+    }
+    if (threatened) exposed[color]++;
+  }
+
+  return exposed;
 }
 
 /** All legal ways `color` can use a single die value (or a combined sum) this impulse. */

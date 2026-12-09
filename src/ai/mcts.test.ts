@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../engine/game';
 import { getMoveOptions } from '../engine/turn';
 import { absSquare, START_INDEX } from '../engine/board';
-import { mctsChoose, finishRollToCheckpoint, DEFAULT_MCTS_CONFIG, RANDOM_VALUE_MCTS_CONFIG } from './mcts';
+import { mctsChoose, mctsChooseWithValue, finishRollToCheckpoint, DEFAULT_MCTS_CONFIG, RANDOM_VALUE_MCTS_CONFIG } from './mcts';
 
 function rToReach(color: Parameters<typeof absSquare>[0], abs: number): number {
   return (((abs - START_INDEX[color]) % 68) + 68) % 68;
@@ -33,6 +33,29 @@ describe('mctsChoose', () => {
     const options = getMoveOptions(state);
     expect(options.length).toBe(1);
     expect(mctsChoose(state, options, seededRng(1), FAST_CONFIG)).toBe(options[0]);
+  });
+
+  it('mctsChooseWithValue returns value: undefined for a forced move, and a finite [0,1] value otherwise', () => {
+    const forcedState = createInitialState(seats);
+    forcedState.players.red.pawns = [10, -1, -1, -1];
+    forcedState.diceQueue = [3];
+    const forcedOptions = getMoveOptions(forcedState);
+    expect(forcedOptions.length).toBe(1);
+    const forcedChoice = mctsChooseWithValue(forcedState, forcedOptions, seededRng(1), FAST_CONFIG);
+    expect(forcedChoice.placement).toBe(forcedOptions[0]);
+    expect(forcedChoice.value).toBeUndefined();
+
+    const openState = createInitialState(seats);
+    openState.players.red.pawns = [10, 20, -1, -1];
+    openState.diceQueue = [3];
+    const openOptions = getMoveOptions(openState);
+    expect(openOptions.length).toBeGreaterThan(1);
+    const choice = mctsChooseWithValue(openState, openOptions, seededRng(1), FAST_CONFIG);
+    expect(openOptions).toContain(choice.placement);
+    expect(choice.value).toBeDefined();
+    expect(Number.isFinite(choice.value)).toBe(true);
+    expect(choice.value!).toBeGreaterThanOrEqual(0);
+    expect(choice.value!).toBeLessThanOrEqual(1);
   });
 
   it('never permanently forecloses an available capture with its first move', () => {
@@ -124,6 +147,21 @@ describe('mctsChoose', () => {
     expect(options).toContainEqual(chosen);
   });
 
+  it("with leafRolloutPolicy: 'network-greedy', still returns a legal placement", () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [10, 40, -1, -1];
+    state.diceQueue = [6, 2];
+    state.lastRoll = [6, 2];
+
+    const options = getMoveOptions(state);
+    const chosen = mctsChoose(state, options, seededRng(5), {
+      ...FAST_CONFIG,
+      leafRolloutPolicy: 'network-greedy',
+      rolloutCapEval: 'network',
+    });
+    expect(options).toContainEqual(chosen);
+  });
+
   it("with rolloutCapEval: 'network' and an immediate cap-hit, still returns a legal placement", () => {
     const state = createInitialState(seats);
     state.players.red.pawns = [10, 40, -1, -1];
@@ -166,6 +204,8 @@ describe('mctsChoose', () => {
       explorationConstant: DEFAULT_MCTS_CONFIG.explorationConstant,
       leafEval: DEFAULT_MCTS_CONFIG.leafEval,
       hybridLambda: DEFAULT_MCTS_CONFIG.hybridLambda,
+      valueFn: DEFAULT_MCTS_CONFIG.valueFn,
+      rolloutEpsilon: DEFAULT_MCTS_CONFIG.rolloutEpsilon,
     });
   });
 });

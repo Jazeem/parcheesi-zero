@@ -17,6 +17,11 @@ const HOME_BLOCK = HOME_COLUMN_LENGTH * 4;
 const YARD_OFFSET = RING_BLOCK + HOME_BLOCK;
 const FINISHED_OFFSET = YARD_OFFSET + 4;
 const NEXT_MOVER_OFFSET = FINISHED_OFFSET + 4;
+const DOUBLE_STREAK_OFFSET = NEXT_MOVER_OFFSET + 4;
+const EXPOSURE_OFFSET = DOUBLE_STREAK_OFFSET + 1;
+const BLOCKADE_OFFSET = EXPOSURE_OFFSET + 4;
+const RACE_PROGRESS_OFFSET = BLOCKADE_OFFSET + 4;
+const CONTACT_PHASE_OFFSET = RACE_PROGRESS_OFFSET + 4;
 
 function ringSlot(features: number[], square: number, playerSlot: number): number {
   return features[square * 4 + playerSlot];
@@ -37,7 +42,7 @@ describe('encodeState', () => {
   it('produces exactly FEATURE_COUNT numbers', () => {
     const state = createInitialState(seats);
     expect(encodeState(state, 'red').length).toBe(FEATURE_COUNT);
-    expect(FEATURE_COUNT).toBe(68 * 4 + 7 * 4 + 4 + 4 + 4 + 1);
+    expect(FEATURE_COUNT).toBe(68 * 4 + 7 * 4 + 4 + 4 + 4 + 1 + 4 * 3 + 1);
   });
 
   it('puts a yard pawn only in the yard count, touching no ring/home/finished slot', () => {
@@ -156,7 +161,7 @@ describe('encodeState', () => {
     const nextMoverOneHot = features.slice(NEXT_MOVER_OFFSET, NEXT_MOVER_OFFSET + 4);
     // continuing player is red itself -> rotated slot 0 from red's own perspective.
     expect(nextMoverOneHot).toEqual([1, 0, 0, 0]);
-    expect(features[features.length - 1]).toBeCloseTo(0.5, 10); // doubleStreak 1 / 2
+    expect(features[DOUBLE_STREAK_OFFSET]).toBeCloseTo(0.5, 10); // doubleStreak 1 / 2
   });
 
   it('does not mutate the input state', () => {
@@ -170,5 +175,58 @@ describe('encodeState', () => {
     const state = createInitialState(seats);
     state.players.red.pawns = [12, 40, -1, 20];
     expect(encodeState(state, 'red')).toEqual(encodeState(state, 'red'));
+  });
+
+  it('flags a pawn as exposed when an opponent is a single die roll away, path permitting', () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [10, -1, -1, -1]; // abs 27, not a safe square
+    state.players.blue.pawns = [24, -1, -1, -1]; // blue start=0, abs 24; die 3 reaches abs 27
+    const features = encodeState(state, 'red');
+    expect(features[EXPOSURE_OFFSET + 0]).toBeCloseTo(1 / 4, 10); // red: 1 of 4 pawns exposed
+    expect(features[EXPOSURE_OFFSET + 1]).toBe(0); // blue itself has no exposed pawn here
+  });
+
+  it('does not flag a pawn on a safe square as exposed, even with an opponent in range', () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [0, -1, -1, -1]; // abs 17 — red's own start, a safe square
+    state.players.blue.pawns = [14, -1, -1, -1]; // die 3 would reach abs 17
+    const features = encodeState(state, 'red');
+    expect(features[EXPOSURE_OFFSET + 0]).toBe(0);
+  });
+
+  it('does not flag a blockaded pawn as exposed', () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, -1, -1]; // abs 27, blockaded
+    state.players.blue.pawns = [24, -1, -1, -1]; // would otherwise reach abs 27 in 3
+    const features = encodeState(state, 'red');
+    expect(features[EXPOSURE_OFFSET + 0]).toBe(0);
+  });
+
+  it('counts blockaded squares (0-2) as a 0-1 scalar per rotated player', () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [10, 10, 40, 40];
+    const features = encodeState(state, 'red');
+    expect(features[BLOCKADE_OFFSET + 0]).toBeCloseTo(1, 10); // 2 blockades / 2
+    expect(features[BLOCKADE_OFFSET + 1]).toBe(0);
+  });
+
+  it('computes race progress as mean fractional distance toward home across a color\'s 4 pawns', () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [-1, 0, 64, 71]; // yard, just out, first home-column square, finished
+    const features = encodeState(state, 'red');
+    const expected = (0 / 72 + 1 / 72 + 65 / 72 + 72 / 72) / 4;
+    expect(features[RACE_PROGRESS_OFFSET + 0]).toBeCloseTo(expected, 10);
+  });
+
+  it('reads contact phase as the fraction of all 16 pawns still on the shared ring', () => {
+    const allInYard = createInitialState(seats);
+    expect(encodeState(allInYard, 'red')[CONTACT_PHASE_OFFSET]).toBe(0);
+
+    const fourOnRing = createInitialState(seats);
+    fourOnRing.players.red.pawns = [5, -1, -1, -1];
+    fourOnRing.players.blue.pawns = [6, -1, -1, -1];
+    fourOnRing.players.yellow.pawns = [7, -1, -1, -1];
+    fourOnRing.players.green.pawns = [8, -1, -1, -1];
+    expect(encodeState(fourOnRing, 'red')[CONTACT_PHASE_OFFSET]).toBeCloseTo(4 / 16, 10);
   });
 });

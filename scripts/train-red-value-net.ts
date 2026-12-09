@@ -27,14 +27,51 @@
  * outcome. lambda=1 degenerates to plain 'outcome'. Computed once per round
  * from the net's state BEFORE this round's gradient steps (a single
  * fitted-value-iteration sweep per round), not recomputed every epoch.
+ * 'averaged' instead reads a precomputed `row.avgLabel` directly off each
+ * row — a Monte Carlo average of many independent random continuations FROM
+ * that exact checkpoint (generate-redlearner-training-data-averaged.ts),
+ * model-free (unlike 'td', doesn't bootstrap off the net's own possibly-wrong
+ * judgment) and lower-variance than 'outcome' by construction. Throws if a
+ * loaded row has no `avgLabel` — only use with that script's output.
+ * 'search-blend' reads a precomputed `row.searchValue` (generate-redlearner-
+ * training-data-searchvalue.ts — MCTS's own backed-up root value estimate
+ * for red's chosen action, already averaging many simulated continuations,
+ * captured for free during self-play) and blends it with the usual outcome
+ * label: `searchBlendWeight * searchValue + (1 - searchBlendWeight) * outcome`.
+ * Rows with no `searchValue` (every checkpoint that wasn't immediately
+ * preceded by a red decision, or was a forced single-option move) fall back
+ * to plain 'outcome' — this keeps the full 4-seat checkpoint distribution
+ * (see that generator's doc comment on why NOT filtering to red-next-mover
+ * checkpoints only) while still getting the richer signal where it's
+ * available. Blending rather than pure substitution guards against training
+ * the net toward its own search's blind spots (KataGo's documented reasoning
+ * for not training purely on raw search value).
  *
- * Usage: tsx scripts/train-red-value-net.ts [glob] [hiddenSize] [epochs] [learningRate] [labelMode] [tdLambda] [--fresh]
+ * Usage: tsx scripts/train-red-value-net.ts [glob] [hiddenSize] [epochs] [learningRate] [labelMode] [tdLambda] [hiddenSize2] [searchBlendWeight] [--fresh]
+ *
+ * hiddenSize2: if > 0, trains a two-hidden-layer net (inputSize -> hiddenSize
+ * -> hiddenSize2 -> 1) instead of the usual single-hidden-layer shape — see
+ * mlp.ts's `createDeepMlp`/`forward`/`trainStep`. There's no function-
+ * preserving warm start across a depth change (unlike widenMlp's same-depth
+ * widening), so adding a second layer always cold-starts from a fresh
+ * init, even with existing weights of a different depth on disk.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import type { Color, GameState } from '../src/engine/types';
 import { encodeState, FEATURE_COUNT } from '../src/ai/features';
-import { createMlp, deserializeMlp, forward, meanLoss, serializeMlp, trainStep, type Example, type Mlp } from '../src/ai/mlp';
+import {
+  createDeepMlp,
+  createMlp,
+  deserializeMlp,
+  forward,
+  meanLoss,
+  serializeMlp,
+  trainStep,
+  widenMlp,
+  type Example,
+  type Mlp,
+} from '../src/ai/mlp';
 import { mulberry32 } from '../src/engine/rng';
 
 interface CheckpointRow {
@@ -43,6 +80,17 @@ interface CheckpointRow {
   turnIndex: number;
   doubleStreak: number;
   winner: Color | null;
+  /** Present only on rows from generate-redlearner-training-data-averaged.ts:
+   *  a Monte Carlo estimate of this exact checkpoint's true win probability
+   *  (mean of `trials` independent random continuations), rather than the
+   *  single-sample 0/1 outcome of the one game it happened to occur in. See
+   *  that script's doc comment and BENCHMARKS.md's 2026-12-06/07 entries. */
+  avgLabel?: number;
+  /** Present only on rows from generate-redlearner-training-data-searchvalue.ts
+   *  where the checkpoint was immediately preceded by a red decision: MCTS's
+   *  own backed-up root value estimate for that decision. See that script's
+   *  doc comment and the 'search-blend' labelMode above. */
+  searchValue?: number;
 }
 
 const args = process.argv.slice(2).filter((a) => a !== '--fresh');
@@ -51,8 +99,10 @@ const dataDir = args[0] ?? 'scripts/data';
 const hiddenSize = Number(args[1] ?? 32);
 const epochs = Number(args[2] ?? 40);
 const learningRate = Number(args[3] ?? 0.05);
-const labelMode = (args[4] ?? 'outcome') as 'outcome' | 'td';
+const labelMode = (args[4] ?? 'outcome') as 'outcome' | 'td' | 'averaged' | 'search-blend';
 const tdLambda = Number(args[5] ?? 0.8);
+const hiddenSize2 = Number(args[6] ?? 0);
+const searchBlendWeight = Number(args[7] ?? 0.5);
 
 function toGameState(row: CheckpointRow): GameState {
   return {
@@ -109,11 +159,26 @@ for (const g of games) (splitRng() < 0.9 ? trainGames : valGames).push(g);
 
 const currentWeightsPath = 'src/ai/value-net-weights.json';
 let mlp: Mlp;
-if (!forceFresh && existsSync(currentWeightsPath)) {
+if (hiddenSize2 > 0) {
+  mlp = createDeepMlp(FEATURE_COUNT, hiddenSize, hiddenSize2, mulberry32(42));
+  console.log(`hiddenSize2=${hiddenSize2}: starting a two-hidden-layer net from a random init (no warm start across a depth change).`);
+} else if (!forceFresh && existsSync(currentWeightsPath)) {
   const existing = deserializeMlp(readFileSync(currentWeightsPath, 'utf8'));
-  if (existing.inputSize === FEATURE_COUNT && existing.hiddenSize === hiddenSize) {
+  if (existing.hiddenSize2 !== undefined) {
+    console.log(
+      `Existing ${currentWeightsPath} is a two-hidden-layer net (hiddenSize2=${existing.hiddenSize2}), ` +
+        `this run wants a single-hidden-layer net — incompatible, starting fresh instead.`,
+    );
+    mlp = createMlp(FEATURE_COUNT, hiddenSize, mulberry32(42));
+  } else if (existing.inputSize === FEATURE_COUNT && existing.hiddenSize === hiddenSize) {
     mlp = existing;
     console.log(`Warm-starting from existing ${currentWeightsPath}.`);
+  } else if (existing.inputSize === FEATURE_COUNT && existing.hiddenSize < hiddenSize) {
+    mlp = widenMlp(existing, hiddenSize, mulberry32(42));
+    console.log(
+      `Warm-starting from existing ${currentWeightsPath} (hiddenSize=${existing.hiddenSize}), ` +
+        `function-preservingly widened to hiddenSize=${hiddenSize}.`,
+    );
   } else {
     console.log(
       `Existing ${currentWeightsPath} has inputSize=${existing.inputSize},hiddenSize=${existing.hiddenSize}, ` +
@@ -150,8 +215,21 @@ function toExamples(groups: GameGroup[]): Example[] {
   const examples: Example[] = [];
   for (const g of groups) {
     g.rows.forEach((row, i) => {
+      if (labelMode === 'averaged' && row.avgLabel === undefined) {
+        throw new Error('labelMode=averaged but a row has no avgLabel — use generate-redlearner-training-data-averaged.ts output.');
+      }
       const state = toGameState(row);
-      const label = labelMode === 'td' ? g.tdTargets![i] : row.winner === 'red' ? 1 : 0;
+      const outcome = row.winner === 'red' ? 1 : 0;
+      const label =
+        labelMode === 'td'
+          ? g.tdTargets![i]
+          : labelMode === 'averaged'
+            ? row.avgLabel!
+            : labelMode === 'search-blend'
+              ? row.searchValue !== undefined
+                ? searchBlendWeight * row.searchValue + (1 - searchBlendWeight) * outcome
+                : outcome
+              : outcome;
       examples.push({ features: encodeState(state, 'red'), label });
     });
   }
@@ -162,10 +240,14 @@ const trainExamples = toExamples(trainGames);
 const valExamples = toExamples(valGames);
 console.log(`Train examples: ${trainExamples.length}, val examples: ${valExamples.length}`);
 
-const positiveRate = trainExamples.filter((e) => e.label === 1).length / trainExamples.length;
-console.log(`Positive rate (red's own win rate in this self-play batch): ${positiveRate.toFixed(3)}`);
+// Mean label, not a count of exact-1 labels: with labelMode 'averaged' (or
+// 'td'), labels are continuous probabilities, so filtering on `=== 1` would
+// silently undercount almost everything. Mean label degenerates to the
+// familiar "positive rate" for plain 0/1 'outcome' labels.
+const meanLabel = trainExamples.reduce((sum, e) => sum + e.label, 0) / trainExamples.length;
+console.log(`Mean label (red's own average win probability across training examples): ${meanLabel.toFixed(3)}`);
 
-const priorBaseline = -(positiveRate * Math.log(positiveRate) + (1 - positiveRate) * Math.log(1 - positiveRate));
+const priorBaseline = -(meanLabel * Math.log(meanLabel) + (1 - meanLabel) * Math.log(1 - meanLabel));
 console.log(`Empirical-prior baseline loss: ${priorBaseline.toFixed(4)}`);
 
 const trainRng = mulberry32(42);

@@ -7,6 +7,7 @@ function makeDom() {
     <div id="board-container"></div>
     <div id="log"></div>
     <div id="status"></div>
+    <div id="streak"></div>
     <button id="new-game"></button>
     <select id="seat-red"><option value="human" selected>Human</option></select>
     <select id="seat-blue"><option value="human" selected>Human</option></select>
@@ -17,6 +18,7 @@ function makeDom() {
     boardContainer: document.querySelector<HTMLDivElement>('#board-container')!,
     logContainer: document.querySelector<HTMLDivElement>('#log')!,
     statusContainer: document.querySelector<HTMLDivElement>('#status')!,
+    streakContainer: document.querySelector<HTMLDivElement>('#streak')!,
     newGameButton: document.querySelector<HTMLButtonElement>('#new-game')!,
     forfeitPauseMs: 0, // keep tests fast/deterministic; production defaults to 2000
     seatSelects: {

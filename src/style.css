@@ -57,6 +57,17 @@ body {
   margin-right: auto;
 }
 
+.streak {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  white-space: nowrap;
+}
+
 .seats {
   display: flex;
   flex-wrap: wrap;

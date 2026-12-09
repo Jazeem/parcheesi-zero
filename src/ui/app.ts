@@ -21,6 +21,7 @@ export interface AppOptions {
   boardContainer: HTMLElement;
   logContainer: HTMLElement;
   statusContainer: HTMLElement;
+  streakContainer: HTMLElement;
   newGameButton: HTMLButtonElement;
   seatSelects: Partial<Record<Color, HTMLSelectElement>>;
   /** How long to pause on a forfeited turn/bonus move so it's easy to follow,
@@ -57,16 +58,57 @@ export class App {
    *  (via whenIdle()) lets a caller (tests, mainly) know all pending DOM
    *  updates and timers from it have finished. */
   private pendingSettle: Promise<void> = Promise.resolve();
+  /** Consecutive games the human seat(s) have lost in a row, persisted across
+   *  reloads/new games in localStorage — reset to 0 on a human win, bumped on
+   *  a human loss, left untouched when no seat is human (spectator mode). */
+  private losingStreak = 0;
+  /** Guards maybeHandleGameEnd() from double-counting: render() runs many
+   *  times while this.state.winner stays set (every subsequent render of the
+   *  finished game), but a game's outcome must only ever update the streak
+   *  once. Reset whenever a fresh game starts. */
+  private gameEndCounted = false;
+  private static readonly STREAK_KEY = 'parcheesi-losing-streak';
 
   constructor(opts: AppOptions) {
     this.opts = opts;
     this.board = buildBoard(opts.boardContainer, (c, i) => this.onPawnClick(c, i));
     this.board.setCellClickHandler((cell) => this.onCellClick(cell));
     opts.newGameButton.addEventListener('click', () => this.newGame());
+    this.losingStreak = this.loadStreak();
     this.state = this.rolledFreshState();
     this.flushEngineLog();
     this.render();
     this.pendingSettle = this.settleAnimated(this.state);
+  }
+
+  private loadStreak(): number {
+    try {
+      const n = parseInt(localStorage.getItem(App.STREAK_KEY) ?? '0', 10);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  private saveStreak() {
+    try {
+      localStorage.setItem(App.STREAK_KEY, String(this.losingStreak));
+    } catch {
+      // Private browsing / storage disabled — the streak just won't persist across reloads.
+    }
+  }
+
+  private maybeHandleGameEnd() {
+    if (!this.state.winner || this.gameEndCounted) return;
+    this.gameEndCounted = true;
+    const humanColors = COLORS.filter((c) => this.state.players[c].controller === 'human');
+    if (humanColors.length === 0) return;
+    this.losingStreak = humanColors.includes(this.state.winner) ? 0 : this.losingStreak + 1;
+    this.saveStreak();
+  }
+
+  private renderStreak() {
+    this.opts.streakContainer.textContent = `Losing streak: ${this.losingStreak}`;
   }
 
   /** Resolves once any in-flight settling (forfeited turns being animated
@@ -98,6 +140,7 @@ export class App {
     this.selectedPawn = null;
     this.pendingOptions = [];
     this.aiThinking = false;
+    this.gameEndCounted = false;
     this.opts.logContainer.innerHTML = '';
     this.shownLogSeq = 0;
     this.state = this.rolledFreshState();
@@ -159,6 +202,8 @@ export class App {
   }
 
   private render() {
+    this.maybeHandleGameEnd();
+    this.renderStreak();
     const allPawns = COLORS.flatMap((c) => this.state.players[c].pawns.map((r, i) => ({ color: c, index: i, r })));
     const stackSlots = computeStackSlots(allPawns);
     for (const c of COLORS) {

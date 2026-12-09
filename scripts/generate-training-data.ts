@@ -20,6 +20,20 @@
  *     from-scratch value-net bootstrap (see RANDOM_VALUE_MCTS_CONFIG in
  *     mcts.ts): the first round of training data has to come from
  *     *something*, and this is the "no injected knowledge at all" option.
+ *   - 'value-greedy': no MCTS either, but not random — one-ply greedy on the
+ *     LIVE value-net.ts valueOf (value-greedy.ts's makeValueGreedyPolicy,
+ *     the exact same no-search evaluator used as the frozen opponent in the
+ *     red-learner track). Orders of magnitude cheaper per game than any MCTS
+ *     mode (no tree search iterations at all, just one forward pass per
+ *     candidate option), which is the point: after MCTS-based retraining
+ *     plateaued across a dozen+ variants (see BENCHMARKS.md's round-3 arc),
+ *     this tests whether a MUCH larger volume of cheap, on-policy self-play
+ *     — not a smarter generation policy — can still push the value net
+ *     itself further, independent of search. `explorationEpsilon` is passed
+ *     straight through as this policy's own `epsilon` param instead of the
+ *     outer random-override branch below (same effect, applied in a
+ *     different place) — deterministic one-ply play would otherwise collapse
+ *     self-play diversity exactly as documented below for 'network'.
  *   - 'rollout' | 'network' | 'hybrid': named MctsConfig presets (same
  *     meaning as benchmark.ts's CONFIGS), run through mctsChoose.
  *   - a raw JSON MctsConfig override (e.g.
@@ -58,6 +72,8 @@ import { COLORS } from '../src/engine/types';
 import { mulberry32 } from '../src/engine/rng';
 import { mctsChoose, DEFAULT_MCTS_CONFIG, type MctsConfig } from '../src/ai/mcts';
 import { randomPolicy } from '../src/ai/bots';
+import { makeValueGreedyPolicy } from '../src/ai/value-greedy';
+import { valueOf } from '../src/ai/value-net';
 import { appendFileSync, writeFileSync } from 'fs';
 
 const CONFIGS: Record<string, MctsConfig> = {
@@ -87,7 +103,9 @@ const outFile = process.argv[4] ?? `scripts/data/shard_${seedOffset}.ndjson`;
 const mode = process.argv[5] ?? 'rollout';
 const explorationEpsilon = Number(process.argv[6] ?? 0);
 const isRandomMode = mode === 'random';
-const config = isRandomMode ? null : resolveConfig(mode);
+const isValueGreedyMode = mode === 'value-greedy';
+const config = isRandomMode || isValueGreedyMode ? null : resolveConfig(mode);
+const valueGreedyPolicy = isValueGreedyMode ? makeValueGreedyPolicy(valueOf, explorationEpsilon) : null;
 
 const seats = COLORS.map((c) => ({ color: c, controller: 'ai' as const }));
 
@@ -111,6 +129,10 @@ for (let g = 0; g < gameCount; g++) {
       // No search at all, no exploration-epsilon logic needed — every
       // decision is already uniformly random.
       placement = randomPolicy(state, options, rng);
+    } else if (isValueGreedyMode) {
+      // valueGreedyPolicy already applies explorationEpsilon itself (its own
+      // `epsilon` param) — no separate explore/exploit branch needed here.
+      placement = valueGreedyPolicy!(state, options, rng);
     } else {
       const explore = options.length > 1 && rng() < explorationEpsilon;
       placement = explore ? options[Math.floor(rng() * options.length)] : mctsChoose(state, options, rng, config!);

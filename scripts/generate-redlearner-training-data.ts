@@ -1,11 +1,18 @@
 /**
  * Asymmetric self-play data generation for the red-learner track: red plays
- * RANDOM_VALUE_MCTS_CONFIG (MCTS tree search + random rollout + value-net
- * cap-eval, reading the LIVE, continually-retrained src/ai/value-net-
- * weights.json), while blue/yellow/green all play a fast, no-search,
- * one-ply value-net-greedy policy (value-greedy.ts) reading the FROZEN
- * src/ai/value-net-weights-frozen-opponent.json snapshot — never retrained,
- * a fixed sparring partner across every round.
+ * one-ply value-net-greedy (value-greedy.ts, no search at all) reading the
+ * LIVE, continually-retrained src/ai/value-net-weights.json, while
+ * blue/yellow/green play the same one-ply policy against a FROZEN
+ * src/ai/value-net-weights-frozen-opponent.json snapshot (never retrained, a
+ * fixed sparring partner across every round). No MCTS anywhere in this
+ * script — the arms race is now trained purely on one-ply self-play; MCTS is
+ * only reintroduced at the very end, once this loop has plateaued, to wrap
+ * the final net for a one-off benchmark against random bots (see
+ * ARMS_RACE_HANDOFF.md).
+ *
+ * No epsilon exploration on either side: both policies are fully
+ * deterministic given a state (ties broken uniformly at random), so every
+ * game's state diversity comes from dice rolls alone.
  *
  * Every pre-roll checkpoint is recorded, always encoded from RED's
  * perspective (red's label is "did red win this game", which is well-defined
@@ -13,14 +20,7 @@
  * NOT the old 4-perspective-per-checkpoint expansion
  * (generate-training-data.ts/train-value-net.ts), since blue/yellow/green are
  * following a different, static policy here: training red's network on their
- * perspective too would contradict "train only red's network." This must
- * match the distribution rollout()'s capEval==='network' branch actually
- * queries at inference time: that rollout plays ALL 4 seats forward (with
- * `leafRolloutPolicy`, not the seat policies here) and calls
- * valueOf(checkpoint, 'red') on whatever state the cap lands on — which can
- * be ANY seat's pre-roll turn, not just red's. An earlier version of this
- * script filtered to red-next-mover checkpoints only, which trained on 1/4 of
- * the states the network is actually evaluated on at inference time.
+ * perspective too would contradict "train only red's network."
  *
  * Usage: tsx scripts/generate-redlearner-training-data.ts <gameCount> <seedOffset> <outFile>
  */
@@ -36,11 +36,12 @@ import {
 import type { Color, GameState } from '../src/engine/types';
 import { COLORS } from '../src/engine/types';
 import { mulberry32 } from '../src/engine/rng';
-import { mctsChoose, RANDOM_VALUE_MCTS_CONFIG } from '../src/ai/mcts';
 import { loadValueFn } from './load-value-fn';
 import { makeValueGreedyPolicy } from '../src/ai/value-greedy';
 import type { BotPolicy } from '../src/ai/bots';
 import { appendFileSync, writeFileSync } from 'fs';
+
+const positionalArgs = process.argv.slice(2);
 
 interface CheckpointRow {
   players: GameState['players'];
@@ -50,14 +51,15 @@ interface CheckpointRow {
   winner: GameState['winner'];
 }
 
-const gameCount = Number(process.argv[2] ?? 4);
-const seedOffset = Number(process.argv[3] ?? 0);
-const outFile = process.argv[4] ?? `scripts/data/redlearner_shard_${seedOffset}.ndjson`;
+const gameCount = Number(positionalArgs[0] ?? 4);
+const seedOffset = Number(positionalArgs[1] ?? 0);
+const outFile = positionalArgs[2] ?? `scripts/data/redlearner_shard_${seedOffset}.ndjson`;
 
+const liveValueOf = loadValueFn('src/ai/value-net-weights.json');
 const frozenValueOf = loadValueFn('src/ai/value-net-weights-frozen-opponent.json');
-const frozenPolicy = makeValueGreedyPolicy(frozenValueOf);
 
-const redPolicy: BotPolicy = (s, o, r) => mctsChoose(s, o, r, RANDOM_VALUE_MCTS_CONFIG);
+const redPolicy: BotPolicy = makeValueGreedyPolicy(liveValueOf);
+const frozenPolicy: BotPolicy = makeValueGreedyPolicy(frozenValueOf);
 const seatPolicies: Record<Color, BotPolicy> = {
   red: redPolicy,
   blue: frozenPolicy,

@@ -11,13 +11,15 @@
  *
  * Usage: tsx scripts/train-value-net.ts [glob] [hiddenSize] [epochs] [learningRate]
  */
-import { readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { COLORS } from '../src/engine/types';
 import type { Color, GameState } from '../src/engine/types';
 import { encodeState, FEATURE_COUNT } from '../src/ai/features';
-import { createMlp, meanLoss, serializeMlp, trainStep, type Example } from '../src/ai/mlp';
+import { createMlp, deserializeMlp, meanLoss, serializeMlp, trainStep, widenMlp, type Example, type Mlp } from '../src/ai/mlp';
 import { mulberry32 } from '../src/engine/rng';
+
+const forceFresh = process.argv.includes('--fresh');
 
 interface CheckpointRow {
   players: GameState['players'];
@@ -27,10 +29,11 @@ interface CheckpointRow {
   winner: Color | null;
 }
 
-const dataDir = process.argv[2] ?? 'scripts/data';
-const hiddenSize = Number(process.argv[3] ?? 32);
-const epochs = Number(process.argv[4] ?? 40);
-const learningRate = Number(process.argv[5] ?? 0.05);
+const args = process.argv.slice(2).filter((a) => a !== '--fresh');
+const dataDir = args[0] ?? 'scripts/data';
+const hiddenSize = Number(args[1] ?? 32);
+const epochs = Number(args[2] ?? 40);
+const learningRate = Number(args[3] ?? 0.05);
 
 function toGameState(row: CheckpointRow): GameState {
   return {
@@ -119,7 +122,30 @@ const priorBaseline = -(0.25 * Math.log(0.25) + 0.75 * Math.log(0.75));
 console.log(`Empirical-prior baseline loss (~0.25 win rate): ${priorBaseline.toFixed(4)}`);
 
 const trainRng = mulberry32(42);
-const mlp = createMlp(FEATURE_COUNT, hiddenSize, trainRng);
+const currentWeightsPath = 'src/ai/value-net-weights.json';
+let mlp: Mlp;
+if (!forceFresh && existsSync(currentWeightsPath)) {
+  const existing = deserializeMlp(readFileSync(currentWeightsPath, 'utf8'));
+  if (existing.inputSize === FEATURE_COUNT && existing.hiddenSize === hiddenSize) {
+    mlp = existing;
+    console.log(`Warm-starting from existing ${currentWeightsPath}.`);
+  } else if (existing.inputSize === FEATURE_COUNT && existing.hiddenSize < hiddenSize) {
+    mlp = widenMlp(existing, hiddenSize, mulberry32(42));
+    console.log(
+      `Warm-starting from existing ${currentWeightsPath} (hiddenSize=${existing.hiddenSize}), ` +
+        `function-preservingly widened to hiddenSize=${hiddenSize}.`,
+    );
+  } else {
+    console.log(
+      `Existing ${currentWeightsPath} has inputSize=${existing.inputSize},hiddenSize=${existing.hiddenSize}, ` +
+        `this run wants ${FEATURE_COUNT},${hiddenSize} — incompatible, starting fresh instead.`,
+    );
+    mlp = createMlp(FEATURE_COUNT, hiddenSize, trainRng);
+  }
+} else {
+  mlp = createMlp(FEATURE_COUNT, hiddenSize, trainRng);
+  console.log(forceFresh ? '--fresh passed: starting from a random init.' : `No ${currentWeightsPath} yet: starting from a random init.`);
+}
 
 // Checkpoints within one game are highly correlated, so this small network
 // overfits fast — the first run of this script found the best validation
