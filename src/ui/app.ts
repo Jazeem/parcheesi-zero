@@ -9,7 +9,6 @@ import {
 } from '../engine/turn';
 import { randomPolicy, heuristicPolicy } from '../ai/bots';
 import { requestAiMove } from '../ai/client';
-import { RANDOM_VALUE_MCTS_CONFIG } from '../ai/mcts';
 import type { BoardHandles } from './render';
 import { buildBoard } from './render';
 import type { Cell } from './layout';
@@ -396,7 +395,9 @@ export class App {
       } else if (controller === 'heuristic') {
         placement = heuristicPolicy(this.state, options, browserRng);
       } else if (controller === 'value-net') {
-        placement = await requestAiMove(this.state, RANDOM_VALUE_MCTS_CONFIG);
+        // The worker already defaults to NETWORK_LEAF_MCTS_CONFIG. Don't pass the
+        // config itself: it holds a function (valueFn), which postMessage can't clone.
+        placement = await requestAiMove(this.state);
       } else {
         placement = await requestAiMove(this.state);
       }

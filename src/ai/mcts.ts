@@ -118,6 +118,17 @@ export const RANDOM_VALUE_MCTS_CONFIG: MctsConfig = {
   rolloutCapEval: 'network',
 };
 
+/** The live browser bot as of 2026-12-11: search that scores every leaf with
+ *  the value net directly (no random playout), paired with the 64-hidden-unit
+ *  net in value-net-weights.json. That pairing beat the old 313-feature round 2
+ *  running RANDOM_VALUE_MCTS_CONFIG 235/384 (61.2%) same-table. Only use it
+ *  with a strong net: the old 313-feature net with network leaves won just
+ *  20.8% against itself with random rollouts. See BENCHMARKS.md. */
+export const NETWORK_LEAF_MCTS_CONFIG: MctsConfig = {
+  ...RANDOM_VALUE_MCTS_CONFIG,
+  leafEval: 'network',
+};
+
 /** Same as RANDOM_VALUE_MCTS_CONFIG, except rollout() picks each rollout move
  *  via one-ply value-net-greedy scoring instead of uniformly at random — an
  *  experiment in trading rollout variance for realism without reintroducing

@@ -38,7 +38,8 @@ const liveWeightsPath = process.argv[5] ?? 'src/ai/value-net-weights.json';
 const liveValueOf = loadValueFn(liveWeightsPath);
 const redPolicy: BotPolicy = makeValueGreedyPolicy(liveValueOf, epsilon);
 
-const frozenValueOf = loadValueFn('src/ai/value-net-weights-frozen-opponent.json');
+// FROZEN_PATH (env): opponent net for the other 3 seats (default: the frozen-opponent file).
+const frozenValueOf = loadValueFn(process.env.FROZEN_PATH ?? 'src/ai/value-net-weights-frozen-opponent.json');
 const frozenPolicy = makeValueGreedyPolicy(frozenValueOf);
 
 console.log(`Red: one-ply value-greedy (no search), epsilon=${epsilon}, live weights.`);

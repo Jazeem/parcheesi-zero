@@ -56,7 +56,7 @@
  * widening), so adding a second layer always cold-starts from a fresh
  * init, even with existing weights of a different depth on disk.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import type { Color, GameState } from '../src/engine/types';
 import { encodeState, FEATURE_COUNT } from '../src/ai/features';
@@ -274,6 +274,12 @@ for (let epoch = 0; epoch < epochs; epoch++) {
     bestValLoss = valLoss;
     bestSnapshot = serializeMlp(mlp);
     bestEpoch = epoch + 1;
+  }
+  // SNAPSHOT_DIR (env): also save every epoch's weights, so snapshots can be
+  // compared by actual win rate instead of trusting val loss alone.
+  if (process.env.SNAPSHOT_DIR) {
+    mkdirSync(process.env.SNAPSHOT_DIR, { recursive: true });
+    writeFileSync(join(process.env.SNAPSHOT_DIR, `epoch_${epoch + 1}.json`), serializeMlp(mlp));
   }
   console.log(
     `epoch ${epoch + 1}/${epochs}: train loss=${(trainLossSum / batches).toFixed(4)} val loss=${valLoss.toFixed(4)}`,

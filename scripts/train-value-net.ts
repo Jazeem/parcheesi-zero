@@ -11,12 +11,12 @@
  *
  * Usage: tsx scripts/train-value-net.ts [glob] [hiddenSize] [epochs] [learningRate]
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { COLORS } from '../src/engine/types';
 import type { Color, GameState } from '../src/engine/types';
 import { encodeState, FEATURE_COUNT } from '../src/ai/features';
-import { createMlp, deserializeMlp, meanLoss, serializeMlp, trainStep, widenMlp, type Example, type Mlp } from '../src/ai/mlp';
+import { createMlp, deserializeMlp, forward, serializeMlp, trainStep, widenMlp, type Example, type Mlp } from '../src/ai/mlp';
 import { mulberry32 } from '../src/engine/rng';
 
 const forceFresh = process.argv.includes('--fresh');
@@ -95,27 +95,60 @@ const trainGames: GameGroup[] = [];
 const valGames: GameGroup[] = [];
 for (const g of games) (splitRng() < 0.9 ? trainGames : valGames).push(g);
 
-function toExamples(groups: GameGroup[]): Example[] {
-  const examples: Example[] = [];
+// Examples are NOT materialized up front: each one is just a reference
+// (row index * 4 + perspective index) into `allRows`, and its 326 features
+// are encoded on the fly, one mini-batch at a time. Materializing everything
+// cost ~2.4KB per example (326 doubles), which capped a 4-perspective run at
+// roughly 4,500 games on a 17GB machine; now memory is dominated by the
+// parsed rows themselves. With CHECKPOINT_STRIDE=1 the example order, the
+// shuffle and every gradient step are identical to the old eager version.
+const allRows: CheckpointRow[] = [];
+
+function toRefs(groups: GameGroup[]): Uint32Array {
+  // CHECKPOINT_STRIDE (env, default 1): keep only every k-th checkpoint of
+  // each game. No longer needed for memory; kept as an optional knob.
+  const stride = Number(process.env.CHECKPOINT_STRIDE ?? 1);
+  const refs: number[] = [];
   for (const g of groups) {
-    for (const row of g.rows) {
-      const state = toGameState(row);
-      for (const perspective of COLORS) {
-        examples.push({
-          features: encodeState(state, perspective),
-          label: row.winner === perspective ? 1 : 0,
-        });
-      }
+    for (let r = 0; r < g.rows.length; r += stride) {
+      const rowIndex = allRows.length;
+      allRows.push(g.rows[r]);
+      for (let p = 0; p < COLORS.length; p++) refs.push(rowIndex * COLORS.length + p);
     }
   }
-  return examples;
+  return Uint32Array.from(refs);
 }
 
-const trainExamples = toExamples(trainGames);
-const valExamples = toExamples(valGames);
-console.log(`Train examples: ${trainExamples.length}, val examples: ${valExamples.length}`);
+function labelOf(ref: number): number {
+  return allRows[Math.floor(ref / COLORS.length)].winner === COLORS[ref % COLORS.length] ? 1 : 0;
+}
 
-const positiveRate = trainExamples.filter((e) => e.label === 1).length / trainExamples.length;
+function toExample(ref: number): Example {
+  const row = allRows[Math.floor(ref / COLORS.length)];
+  const perspective = COLORS[ref % COLORS.length];
+  return { features: encodeState(toGameState(row), perspective), label: row.winner === perspective ? 1 : 0 };
+}
+
+/** Same arithmetic, in the same order, as mlp.ts's meanLoss — but encoding lazily. */
+function lazyMeanLoss(mlp: Mlp, refs: Uint32Array): number {
+  const eps = 1e-12;
+  let total = 0;
+  for (let i = 0; i < refs.length; i++) {
+    const { features, label } = toExample(refs[i]);
+    const yhat = forward(mlp, features);
+    total += -(label * Math.log(yhat + eps) + (1 - label) * Math.log(1 - yhat + eps));
+  }
+  return total / refs.length;
+}
+
+const trainRefs = toRefs(trainGames);
+const valRefs = toRefs(valGames);
+games.length = 0; // rows now live in allRows only
+console.log(`Train examples: ${trainRefs.length}, val examples: ${valRefs.length}`);
+
+let positives = 0;
+for (let i = 0; i < trainRefs.length; i++) positives += labelOf(trainRefs[i]);
+const positiveRate = positives / trainRefs.length;
 console.log(`Positive rate (should be close to 0.25): ${positiveRate.toFixed(3)}`);
 
 const priorBaseline = -(0.25 * Math.log(0.25) + 0.75 * Math.log(0.75));
@@ -159,22 +192,45 @@ let bestEpoch = 0;
 const batchSize = 64;
 for (let epoch = 0; epoch < epochs; epoch++) {
   // Shuffle in place (Fisher-Yates) with the seeded RNG for reproducibility.
-  for (let i = trainExamples.length - 1; i > 0; i--) {
+  for (let i = trainRefs.length - 1; i > 0; i--) {
     const j = Math.floor(trainRng() * (i + 1));
-    [trainExamples[i], trainExamples[j]] = [trainExamples[j], trainExamples[i]];
+    const tmp = trainRefs[i];
+    trainRefs[i] = trainRefs[j];
+    trainRefs[j] = tmp;
   }
   let trainLossSum = 0;
   let batches = 0;
-  for (let i = 0; i < trainExamples.length; i += batchSize) {
-    const batch = trainExamples.slice(i, i + batchSize);
+  for (let i = 0; i < trainRefs.length; i += batchSize) {
+    const end = Math.min(i + batchSize, trainRefs.length);
+    const batch: Example[] = [];
+    for (let k = i; k < end; k++) batch.push(toExample(trainRefs[k]));
     trainLossSum += trainStep(mlp, batch, learningRate, 1e-4);
     batches++;
+    // SNAPSHOTS_PER_EPOCH (env, with SNAPSHOT_DIR): also save weights at evenly
+    // spaced points inside each epoch, e.g. 4 = every quarter epoch, since the
+    // best one-ply win rate can land before the first full epoch ends.
+    const perEpoch = Number(process.env.SNAPSHOTS_PER_EPOCH ?? 1);
+    if (process.env.SNAPSHOT_DIR && perEpoch > 1) {
+      const totalBatches = Math.ceil(trainRefs.length / batchSize);
+      for (let q = 1; q < perEpoch; q++) {
+        if (batches === Math.round((q * totalBatches) / perEpoch)) {
+          mkdirSync(process.env.SNAPSHOT_DIR, { recursive: true });
+          writeFileSync(join(process.env.SNAPSHOT_DIR, `epoch_${epoch}_q${q}.json`), serializeMlp(mlp));
+        }
+      }
+    }
   }
-  const valLoss = valExamples.length > 0 ? meanLoss(mlp, valExamples) : NaN;
+  const valLoss = valRefs.length > 0 ? lazyMeanLoss(mlp, valRefs) : NaN;
   if (valLoss < bestValLoss) {
     bestValLoss = valLoss;
     bestSnapshot = serializeMlp(mlp);
     bestEpoch = epoch + 1;
+  }
+  // SNAPSHOT_DIR (env): also save every epoch's weights, so snapshots can be
+  // compared by actual win rate instead of trusting val loss alone.
+  if (process.env.SNAPSHOT_DIR) {
+    mkdirSync(process.env.SNAPSHOT_DIR, { recursive: true });
+    writeFileSync(join(process.env.SNAPSHOT_DIR, `epoch_${epoch + 1}.json`), serializeMlp(mlp));
   }
   console.log(
     `epoch ${epoch + 1}/${epochs}: train loss=${(trainLossSum / batches).toFixed(4)} val loss=${valLoss.toFixed(4)}`,
@@ -183,6 +239,8 @@ for (let epoch = 0; epoch < epochs; epoch++) {
 
 console.log(`Best val loss ${bestValLoss.toFixed(4)} at epoch ${bestEpoch} — using that checkpoint's weights.`);
 
-const outPath = 'src/ai/value-net-weights.json';
+// OUTPUT_PATH (env): write the best-val weights somewhere other than the live
+// file, so experimental runs don't replace the bot the browser is serving.
+const outPath = process.env.OUTPUT_PATH ?? 'src/ai/value-net-weights.json';
 writeFileSync(outPath, bestSnapshot);
 console.log(`Wrote trained weights to ${outPath}`);
