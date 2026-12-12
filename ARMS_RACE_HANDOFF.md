@@ -203,3 +203,11 @@ round 0 (live == frozen baseline measured at 25.39%, n=8,000), large samples
 - Not yet done: the browser bot still runs the new-lineage 32-unit round 2
   with random rollouts. Deploying the champion means copying its weights to
   `value-net-weights.json` and making the worker use `leafEval: 'network'`.
+
+## 2026-12-11 afternoon: round 1 of the new arms race (from the 64-unit champion) did not promote
+
+`hround.sh`-style round: 13,500 one-ply self-play games from the champion, warm-start, lr 0.01, 2 epochs, quarter-epoch snapshots, one-ply screen, then MCTS head-to-heads (both sides network-leaf). The best snapshot (0.25 epoch) scored 57.8% in its 192-game screen, but only 54.2% and then 50.0% on two fresh 384-game confirmations (pooled 52.1%, z 1.15). The champion (`value-net-weights-h64.json`) stays live and frozen. Takeaway: one-ply self-play data no longer moves this net much. The next lever is likely data from games played *with* network-leaf search (stronger play, and the same decision procedure the bot actually uses), or a larger net.
+
+## 2026-12-12 overnight: search-generated self-play beats the 64-unit champion
+
+New `scripts/generate-search-selfplay-data.ts` plays every seat with the live bot (64-unit net + network-leaf MCTS) instead of one-ply. Round 2 (2,400 games) reached 53.3% over 768 fresh head-to-head games (z 1.80, not promoted); round 3 (2,000 more games, trained on all ~4,400) reached **53.9% (z 2.17) and was promoted** — `src/ai/value-net-weights-search-r3.json`, now `value-net-weights.json` and the frozen opponent. The previous champion stays at `value-net-weights-h64.json`. Notes: (1) the one-ply screen is now useless for picking snapshots (every snapshot scores below the champion one-ply, yet the best ones win under search), so future rounds should screen with short search h2hs instead; (2) the best snapshot comes early (0.25–0.75 epoch at lr 0.01); (3) generation costs ~640 games/hour on 8 cores, so data volume is the bottleneck.
