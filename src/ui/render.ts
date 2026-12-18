@@ -48,6 +48,11 @@ function gridStyle(row: number, col: number, rowSpan = 1, colSpan = 1): string {
   return `grid-row: ${row + 1} / span ${rowSpan}; grid-column: ${col + 1} / span ${colSpan};`;
 }
 
+/** Fixed abs index that the printed board numbering treats as square "1",
+ *  matching the reference board. This is a physical-layout constant, not tied
+ *  to any particular color, so it stays put even as colors are reassigned. */
+const NUMBERING_ANCHOR_ABS = 17;
+
 function markCellCoords(el: HTMLElement, cell: Cell) {
   el.dataset.row = String(cell.row);
   el.dataset.col = String(cell.col);
@@ -103,6 +108,13 @@ export function buildBoard(
     }
     div.style.cssText = gridStyle(cell.row, cell.col);
     markCellCoords(div, cell);
+    const label = document.createElement('span');
+    label.className = 'cell-num';
+    // The printed numbering is a fixed property of the physical board layout
+    // (matching the reference image), independent of which color currently
+    // occupies which arm — so this anchors to a fixed abs index.
+    label.textContent = String(((abs - NUMBERING_ANCHOR_ABS + RING.length) % RING.length) + 1);
+    div.appendChild(label);
     board.appendChild(div);
   });
 
