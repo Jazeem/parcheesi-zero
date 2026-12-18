@@ -30,6 +30,10 @@ export interface BoardHandles {
    *  its children (dice, bonus chips) directly. Hidden when there's no active
    *  color (see setActiveYard). */
   diceOverlayEl: HTMLDivElement;
+  /** Shows how many of a colour's pawns have reached home, as a badge along
+   *  the bottom of its yard (finished pawns all share the one tiny centre
+   *  square, so they're hard to count there). */
+  setHomeCount: (color: Color, n: number) => void;
 }
 
 function gridStyle(row: number, col: number, rowSpan = 1, colSpan = 1): string {
@@ -123,6 +127,17 @@ export function buildBoard(
       div.style.cssText = gridStyle(cell.row, cell.col);
       board.appendChild(div);
     });
+  }
+
+  const homeBadges = {} as Record<Color, HTMLDivElement>;
+  for (const c of COLORS) {
+    const box = YARD_BOX[c];
+    const badge = document.createElement('div');
+    badge.className = `home-badge home-badge-${c}`;
+    // Bottom row of the yard, below the slot markers (rows 2 and 5) and clear of the dice (rows 0-1).
+    badge.style.cssText = gridStyle(box.row + box.size - 1, box.col + 1, 1, box.size - 2);
+    board.appendChild(badge);
+    homeBadges[c] = badge;
   }
 
   container.appendChild(board);
@@ -220,6 +235,21 @@ export function buildBoard(
     diceOverlayEl.hidden = false;
   }
 
+  function setHomeCount(color: Color, n: number) {
+    const badge = homeBadges[color];
+    if (badge.dataset.count === String(n)) return;
+    badge.dataset.count = String(n);
+    badge.replaceChildren();
+    const label = document.createElement('span');
+    label.textContent = `Home ${n}/4`;
+    badge.appendChild(label);
+    for (let i = 0; i < 4; i++) {
+      const pip = document.createElement('span');
+      pip.className = i < n ? 'home-pip filled' : 'home-pip';
+      badge.appendChild(pip);
+    }
+  }
+
   let cellClickHandler: ((cell: Cell) => void) | null = null;
   board.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
@@ -244,5 +274,6 @@ export function buildBoard(
     setCellClickHandler,
     setActiveYard,
     diceOverlayEl,
+    setHomeCount,
   };
 }

@@ -1,5 +1,5 @@
 import type { Color, Controller, GameState, Placement } from '../engine/types';
-import { COLORS } from '../engine/types';
+import { COLORS, HOME } from '../engine/types';
 import { createInitialState, currentColor } from '../engine/game';
 import {
   rollForGameStart,
@@ -61,16 +61,16 @@ export class App {
    *  (via whenIdle()) lets a caller (tests, mainly) know all pending DOM
    *  updates and timers from it have finished. */
   private pendingSettle: Promise<void> = Promise.resolve();
-  /** Consecutive games the human seat(s) have lost in a row, persisted across
-   *  reloads/new games in localStorage — reset to 0 on a human win, bumped on
-   *  a human loss, left untouched when no seat is human (spectator mode). */
-  private losingStreak = 0;
+  /** The human's all-time record against the bots, persisted across reloads in
+   *  localStorage. Untouched when no seat is human (spectator mode). */
+  private wins = 0;
+  private losses = 0;
   /** Guards maybeHandleGameEnd() from double-counting: render() runs many
    *  times while this.state.winner stays set (every subsequent render of the
    *  finished game), but a game's outcome must only ever update the streak
    *  once. Reset whenever a fresh game starts. */
   private gameEndCounted = false;
-  private static readonly STREAK_KEY = 'parcheesi-losing-streak';
+  private static readonly RECORD_KEY = 'parcheesi-record';
   /** Records every decision (state + placement) for later analysis. */
   readonly gameLogger = new GameLogger();
 
@@ -79,7 +79,7 @@ export class App {
     this.board = buildBoard(opts.boardContainer, (c, i) => this.onPawnClick(c, i));
     this.board.setCellClickHandler((cell) => this.onCellClick(cell));
     opts.newGameButton.addEventListener('click', () => this.newGame());
-    this.losingStreak = this.loadStreak();
+    this.loadRecord();
     if (opts.logToggle) {
       opts.logToggle.checked = this.gameLogger.enabled;
       opts.logToggle.addEventListener('change', () => this.gameLogger.setEnabled(opts.logToggle!.checked));
@@ -92,20 +92,23 @@ export class App {
     this.pendingSettle = this.settleAnimated(this.state);
   }
 
-  private loadStreak(): number {
+  private loadRecord() {
     try {
-      const n = parseInt(localStorage.getItem(App.STREAK_KEY) ?? '0', 10);
-      return Number.isFinite(n) && n >= 0 ? n : 0;
+      const r = JSON.parse(localStorage.getItem(App.RECORD_KEY) ?? '{}') as { wins?: number; losses?: number };
+      const ok = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : 0);
+      this.wins = ok(r.wins);
+      this.losses = ok(r.losses);
     } catch {
-      return 0;
+      this.wins = 0;
+      this.losses = 0;
     }
   }
 
-  private saveStreak() {
+  private saveRecord() {
     try {
-      localStorage.setItem(App.STREAK_KEY, String(this.losingStreak));
+      localStorage.setItem(App.RECORD_KEY, JSON.stringify({ wins: this.wins, losses: this.losses }));
     } catch {
-      // Private browsing / storage disabled — the streak just won't persist across reloads.
+      // Private browsing / storage disabled — the record just won't persist across reloads.
     }
   }
 
@@ -114,12 +117,13 @@ export class App {
     this.gameEndCounted = true;
     const humanColors = COLORS.filter((c) => this.state.players[c].controller === 'human');
     if (humanColors.length === 0) return;
-    this.losingStreak = humanColors.includes(this.state.winner) ? 0 : this.losingStreak + 1;
-    this.saveStreak();
+    if (humanColors.includes(this.state.winner)) this.wins++;
+    else this.losses++;
+    this.saveRecord();
   }
 
   private renderStreak() {
-    this.opts.streakContainer.textContent = `Losing streak: ${this.losingStreak}`;
+    this.opts.streakContainer.textContent = `Won ${this.wins} · Lost ${this.losses}`;
   }
 
   /** Resolves once any in-flight settling (forfeited turns being animated
@@ -133,7 +137,8 @@ export class App {
     const out = {} as Record<Color, Controller>;
     for (const c of COLORS) {
       const sel = this.opts.seatSelects[c];
-      out[c] = (sel?.value as Controller) ?? 'ai';
+      // Without a seat menu, Red is the human and everyone else is the live bot.
+      out[c] = (sel?.value as Controller) ?? (c === 'red' ? 'human' : 'value-net');
     }
     return out;
   }
@@ -224,6 +229,9 @@ export class App {
       );
     }
     this.board.setActiveYard(this.state.winner ? null : currentColor(this.state));
+    for (const c of COLORS) {
+      this.board.setHomeCount(c, this.state.players[c].pawns.filter((r) => r === HOME).length);
+    }
     this.renderDice();
     this.renderStatus();
     this.renderSelectable();
