@@ -7,7 +7,6 @@ import {
   settleSteps,
   getMoveOptions,
 } from '../engine/turn';
-import { randomPolicy, heuristicPolicy } from '../ai/bots';
 import { requestAiMove } from '../ai/client';
 import type { BoardHandles } from './render';
 import { buildBoard } from './render';
@@ -146,7 +145,7 @@ export class App {
     for (const c of COLORS) {
       const sel = this.opts.seatSelects[c];
       // Without a seat menu, Red is the human and everyone else is the live bot.
-      out[c] = (sel?.value as Controller) ?? (c === 'red' ? 'human' : 'value-net');
+      out[c] = (sel?.value as Controller) ?? (c === 'red' ? 'human' : 'ai');
     }
     return out;
   }
@@ -462,19 +461,8 @@ export class App {
     setTimeout(async () => {
       if (this.generation !== myGeneration) return;
       const startedAt = Date.now();
-      const options = getMoveOptions(this.state);
-      let placement: Placement;
-      if (controller === 'random') {
-        placement = randomPolicy(this.state, options, browserRng);
-      } else if (controller === 'heuristic') {
-        placement = heuristicPolicy(this.state, options, browserRng);
-      } else if (controller === 'value-net') {
-        // The worker defaults to 2-ply expectimax (LIVE_EXPECTIMAX_CONFIG). Don't pass a
-        // config: it holds a function (valueFn), which postMessage can't clone.
-        placement = await requestAiMove(this.state);
-      } else {
-        placement = await requestAiMove(this.state);
-      }
+      // The live bot (LIVE_EXPECTIMAX_CONFIG) runs in a web worker.
+      const placement: Placement = await requestAiMove(this.state);
       if (this.generation !== myGeneration) return;
       const minMs = this.opts.aiMinMoveMs ?? 450;
       const wait = minMs - (Date.now() - startedAt);

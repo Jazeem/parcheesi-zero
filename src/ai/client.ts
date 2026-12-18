@@ -1,5 +1,4 @@
 import type { GameState, Placement } from '../engine/types';
-import type { MctsConfig } from './mcts';
 import type { AiRequest, AiResponse } from './worker';
 
 let worker: Worker | null = null;
@@ -20,11 +19,11 @@ function getWorker(): Worker {
   return worker;
 }
 
-export function requestAiMove(state: GameState, config?: Partial<MctsConfig>): Promise<Placement> {
+export function requestAiMove(state: GameState): Promise<Placement> {
   return new Promise((resolve) => {
     const id = nextId++;
     pending.set(id, resolve);
-    const req: AiRequest = { id, state, config };
+    const req: AiRequest = { id, state };
     getWorker().postMessage(req);
   });
 }

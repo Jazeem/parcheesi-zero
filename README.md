@@ -55,10 +55,26 @@ same head-to-head gate. The final judge is a human: the current champion beat it
 npm install
 npm run dev      # open the printed localhost URL
 npm run build    # production build
-npm test         # engine + UI tests (vitest)
-npx tsx src/sim/selfplay.ts       # fast AI-strength sanity sweep (small, weak MCTS budgets)
-npx tsx src/sim/selfplay_prod.ts  # slower sweep using the real in-game AI settings
+npm test         # engine, AI and UI tests (vitest)
 ```
+
+One round of the arms-race loop (each script's header has the details):
+
+```bash
+# 1. self-play games with the live bot (run several shards in parallel)
+npx tsx scripts/generate-search-selfplay-data.ts 500 1 scripts/data/round/s1.ndjson
+# 2. add search-value labels
+npx tsx scripts/label-search-values.ts scripts/data/round/s1.ndjson scripts/data/round_v/s1.ndjson src/ai/value-net-weights.json
+# 3. train a candidate (64 hidden units, 2 epochs, lr 0.01), warm-started from the live net
+LABEL_MIX=0.75 SNAPSHOT_DIR=scripts/data/snaps SNAPSHOTS_PER_EPOCH=4 OUTPUT_PATH=candidate.json \
+  npx tsx scripts/train-value-net.ts scripts/data/round_v 64 2 0.01
+# 4. candidate vs champion, same table, seats swapped
+npx tsx scripts/benchmark-h2h.ts 96 1500000000 candidate.json src/ai/value-net-weights.json
+```
+
+`scripts/benchmark-vs-random.ts` measures the live bot against three random
+bots, and `scripts/analyse-game-logs.ts` replays games recorded in the browser
+(`game-logs/`, written by the dev server).
 
 ## Rules implemented
 
@@ -118,9 +134,9 @@ documented simplifications:
 
 ```
 src/engine/   pure rules engine (board geometry, move generation, turn/dice flow)
-src/ai/       heuristic evaluator, dice-odds math, and the Monte Carlo AI
+src/ai/       value network (features, MLP, weights) and the expectimax search
 src/ui/       board layout/rendering and the browser app
-src/sim/      self-play scripts used to sanity-check AI strength
+scripts/      the arms-race loop: self-play, labelling, training, benchmarks
 ```
 
 The engine is pure and immutable (`GameState` in, new `GameState` out), which
@@ -129,24 +145,11 @@ cheap clone without touching the real game state.
 
 ### The AI
 
-`src/ai/heuristic.ts` scores a position from one color's point of view: pawn
-progress (more for being deep in the home column), a bonus for holding
-blockades, and a capture-risk penalty computed from the *exact* 36-roll
-probability that an exposed pawn gets hit next turn (`src/ai/dice-odds.ts`).
-This heuristic alone already beats a random player roughly 3-to-1 in a 4-player
-game.
-
-`src/ai/mcts.ts` is the "Superhuman AI" option. For the dice actually rolled,
-it root-level Monte-Carlo searches the available placements with UCB1, and
-evaluates each by simulating the rest of the game (every seat, including its
-own future turns) with the heuristic policy to a real win/loss outcome,
-averaging over as many simulations as fit in its time budget. This lets it
-correctly value moves a 1-ply heuristic snapshot misjudges — e.g. it will
-voluntarily take a `-X` looking move (by the immediate heuristic score) when
-simulation shows it actually wins more often in the long run (getting a third
-pawn into play instead of grabbing an immediately-available capture, say).
-`src/sim/selfplay_prod.ts` exercises this at the exact settings the live game
-uses, playing it against the plain heuristic bot and reporting the win rate.
+- `src/ai/features.ts` encodes a position from one colour's point of view
+  (326 features); `src/ai/mlp.ts` is the small network that turns them into a
+  win probability; `src/ai/value-net-weights.json` holds the live weights.
+- `src/ai/expectimax.ts` is the search described above, and
+  `LIVE_EXPECTIMAX_CONFIG` is exactly what the browser bot plays.
 
 The AI runs inside a Web Worker (`src/ai/worker.ts` / `src/ai/client.ts`) so it
 never blocks the UI thread while it "thinks".

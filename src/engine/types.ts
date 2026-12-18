@@ -13,7 +13,8 @@ export type Color = (typeof COLORS)[number];
  */
 export type Pawn = number;
 
-export type Controller = 'human' | 'ai' | 'random' | 'heuristic' | 'value-net';
+/** 'ai' is the live bot (src/ai/expectimax.ts, run in a web worker). */
+export type Controller = 'human' | 'ai';
 
 export interface PlayerState {
   color: Color;

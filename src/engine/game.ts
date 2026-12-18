@@ -14,7 +14,7 @@ export function createInitialState(seats: SeatConfig[]): GameState {
     const seat = seats.find((s) => s.color === c);
     players[c] = {
       color: c,
-      controller: seat?.controller ?? 'random',
+      controller: seat?.controller ?? 'ai',
       pawns: [YARD, YARD, YARD, YARD],
     };
   }

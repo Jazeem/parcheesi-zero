@@ -1,20 +1,15 @@
 /**
- * Self-play data where every seat plays the LIVE bot's decision procedure:
- * MCTS with network-leaf evaluation (NETWORK_LEAF_MCTS_CONFIG) on one value
- * net. Contrast with generate-redlearner-training-data.ts, whose games are
- * played one-ply (no search) — that data stopped improving the 64-unit
- * champion (2026-12-11 round 1, see ARMS_RACE_HANDOFF.md), presumably because
- * the bot that actually plays searches and so plays better than the games it
- * learns from.
+ * Self-play data for the arms-race loop: every seat plays the live bot's
+ * search (scripts/search-policy.ts) on one value net. Rows are pre-roll
+ * checkpoints plus the game's winner; scripts/label-search-values.ts adds
+ * search-value labels and scripts/train-value-net.ts trains on them.
  *
  * All four seats use the same net and policy, so train-value-net.ts's
- * 4-perspective labels are valid. Output rows match the red-learner format
- * (pre-roll checkpoints + the game's winner), so train-value-net.ts reads
- * them unchanged.
+ * 4-perspective labels are valid.
  *
- * Usage: tsx scripts/generate-search-selfplay-data.ts <gameCount> <seedOffset> <outFile> [weightsPath]
- * Env: MAX_ITERS overrides maxIterations (default: the live bot's 4000).
- *      ALGO=expectimax plays every seat with expectimaxChoose instead (BEAM, default 6).
+ * Usage: tsx scripts/generate-search-selfplay-data.ts <gameCount> <seedOffset> <outFile> [weightsPath] [mode]
+ *   mode: optional JSON override of the live search, e.g. '{"rollouts":null}'
+ *   for faster games without the rollout tie-breaker.
  */
 import { createInitialState } from '../src/engine/game';
 import {
@@ -28,26 +23,14 @@ import {
 import type { GameState } from '../src/engine/types';
 import { COLORS } from '../src/engine/types';
 import { mulberry32 } from '../src/engine/rng';
-import { loadValueFn } from './load-value-fn';
-import { mctsChoose, NETWORK_LEAF_MCTS_CONFIG, type MctsConfig } from '../src/ai/mcts';
-import { expectimaxChoose } from '../src/ai/expectimax';
+import { searchPolicy } from './search-policy';
 import { appendFileSync, writeFileSync } from 'fs';
 
-const [countArg, offsetArg, outArg, weightsArg] = process.argv.slice(2);
+const [countArg, offsetArg, outArg, weightsArg, modeArg] = process.argv.slice(2);
 const gameCount = Number(countArg ?? 4);
 const seedOffset = Number(offsetArg ?? 0);
 const outFile = outArg ?? `scripts/data/search_selfplay_${seedOffset}.ndjson`;
-const weightsPath = weightsArg ?? 'src/ai/value-net-weights.json';
-
-const config: MctsConfig = {
-  ...NETWORK_LEAF_MCTS_CONFIG,
-  valueFn: loadValueFn(weightsPath),
-  ...(process.env.MAX_ITERS ? { maxIterations: Number(process.env.MAX_ITERS) } : {}),
-};
-
-const xcfg = { valueFn: config.valueFn, beam: Number(process.env.BEAM ?? 6), maxLeaves: 2000, blend: 1 };
-const choose = (st: GameState, opts: ReturnType<typeof getMoveOptions>, r: () => number) =>
-  process.env.ALGO === 'expectimax' ? expectimaxChoose(st, opts, xcfg) : mctsChoose(st, opts, r, config);
+const choose = searchPolicy(weightsArg ?? 'src/ai/value-net-weights.json', modeArg);
 
 const seats = COLORS.map((c) => ({ color: c, controller: 'ai' as const }));
 writeFileSync(outFile, '');
