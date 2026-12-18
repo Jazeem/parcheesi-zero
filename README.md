@@ -4,9 +4,50 @@ A from-scratch Parcheesi implementation with a strong AI opponent, playable in t
 
 **Play it: https://jazeem.github.io/parcheesi-zero/**
 
-The bots use a small neural value network (trained from self-play and search) inside a
-2-ply expectimax search, with short rollouts to break near-ties. Every bot plays for its
-own win. How it got here, experiment by experiment, is in [BENCHMARKS.md](BENCHMARKS.md).
+You play Red against three bots. Every bot plays only for its own win: there is no
+teaming up against the human.
+
+## How the bot plays
+
+1. **Value network.** A small neural network (326 board features → 64 hidden units → 1
+   output) looks at a position from one player's point of view and estimates that
+   player's chance of winning.
+2. **2-ply expectimax search.** For the current roll, the bot lists every legal way to
+   play it and keeps the 6 the network likes best. For each of those, it looks one turn
+   ahead: it averages over all 21 possible rolls of the next player and assumes that
+   player answers with their own best move. The move with the highest expected value
+   wins.
+3. **Rollout tie-break.** When the top moves score within 0.01 of each other, each one
+   is played out a few turns ahead 42 times (every player using the network), and the
+   best average result decides.
+
+The search has no time limit and no randomness, so the bot plays the same move on any
+device. A slower phone just thinks longer.
+
+## How stronger bots are made: the arms-race loop
+
+Each new bot has to beat the current champion before it replaces it:
+
+1. **Self-play.** The champion (network + search) plays thousands of four-player games
+   against itself, recording every position.
+2. **Labelling.** Each position gets a training target that blends who actually won the
+   game (25%) with what the champion's one-turn-lookahead search thinks the position is
+   worth (75%). The search's estimate is far less noisy than a single game's result, so
+   the network learns to predict what its own search would conclude.
+3. **Training.** A new network starts from the champion's weights and is trained on
+   those positions. Snapshots are saved along the way as candidates.
+4. **Head-to-head.** Each candidate plays the champion at the same table: two seats
+   each, on identical dice, then again with seats swapped. This cancels out seat and
+   dice luck.
+5. **Promotion.** A candidate replaces the champion only if it wins by a statistically
+   significant margin. Small edges are settled with a sequential test (SPRT) that keeps
+   playing until it can tell a real gain of ~2.5 points from noise. Most candidates fail,
+   and that is the point: lucky streaks don't get promoted.
+6. **Repeat** with the new champion generating the next round of games.
+
+Changes to the search itself (beam width, depth, the rollout tie-break) go through the
+same head-to-head gate. The final judge is a human: the current champion beat its author
+15 games in a row.
 
 ## Running it
 
