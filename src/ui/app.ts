@@ -31,6 +31,9 @@ export interface AppOptions {
    *  instead of the whole chain resolving instantly. Defaults to 2s; tests
    *  override this to 0 so they stay fast and deterministic. */
   forfeitPauseMs?: number;
+  /** Minimum time each bot move takes on screen, so a phone user can follow
+   *  three bots moving in a row. Defaults to 450ms; tests pass 0. */
+  aiMinMoveMs?: number;
 }
 
 function browserRng() {
@@ -78,7 +81,12 @@ export class App {
     this.opts = opts;
     this.board = buildBoard(opts.boardContainer, (c, i) => this.onPawnClick(c, i));
     this.board.setCellClickHandler((cell) => this.onCellClick(cell));
-    opts.newGameButton.addEventListener('click', () => this.newGame());
+    this.board.setTapHandler((pos) => this.onTap(pos));
+    opts.newGameButton.addEventListener('click', () => {
+      const inProgress = !this.state.winner && this.state.players.red.pawns.some((r) => r >= 0);
+      if (inProgress && !confirm('Abandon this game and start a new one?')) return;
+      this.newGame();
+    });
     this.loadRecord();
     if (opts.logToggle) {
       opts.logToggle.checked = this.gameLogger.enabled;
@@ -159,6 +167,7 @@ export class App {
     this.gameEndCounted = false;
     this.opts.logContainer.innerHTML = '';
     this.shownLogSeq = 0;
+    this.board.setLastMove(null);
     this.gameLogger.startGame(this.seatControllers());
     this.state = this.rolledFreshState();
     this.flushEngineLog();
@@ -350,6 +359,46 @@ export class App {
     this.renderSelectable();
   }
 
+  /** Resolves a tap to the nearest thing it could mean — a highlighted
+   *  destination of the selected pawn, or one of your movable pawns — so a
+   *  slightly-off tap on a small phone board still works. */
+  private onTap(pos: { row: number; col: number }): boolean {
+    if (this.state.winner || this.aiThinking) return true;
+    const color = currentColor(this.state);
+    if (this.state.players[color].controller !== 'human') return true;
+    if (this.state.diceQueue.length === 0 && this.state.bonusMoves.length === 0) return true;
+
+    const REACH = 1.4; // cells
+    const dist = (c: Cell) => Math.hypot(c.row + 0.5 - pos.row, c.col + 0.5 - pos.col);
+
+    let bestDest: { d: number; opt: Placement } | null = null;
+    for (const opt of this.pendingOptions) {
+      const d = dist(cellFor(opt.pawn.color, opt.to, opt.pawn.index)) - 0.2; // destinations win near-ties
+      if (d <= REACH && (!bestDest || d < bestDest.d)) bestDest = { d, opt };
+    }
+    let bestPawn: { d: number; index: number } | null = null;
+    const movable = new Set(getMoveOptions(this.state).map((o) => o.pawn.index));
+    for (const index of movable) {
+      const d = dist(cellFor(color, this.state.players[color].pawns[index], index));
+      if (d <= REACH && (!bestPawn || d < bestPawn.d)) bestPawn = { d, index };
+    }
+
+    if (bestDest && (!bestPawn || bestDest.d <= bestPawn.d)) {
+      this.applyPlacement(bestDest.opt);
+    } else if (bestPawn) {
+      this.onPawnClick(color, bestPawn.index);
+    } else {
+      this.selectedPawn = null;
+      this.pendingOptions = [];
+      this.renderSelectable();
+    }
+    return true;
+  }
+
+  private markLastMove(p: Placement) {
+    this.board.setLastMove(cellFor(p.pawn.color, p.to, p.pawn.index), p.pawn.color);
+  }
+
   private onCellClick(cell: Cell) {
     if (this.pendingOptions.length === 0) {
       return;
@@ -374,6 +423,7 @@ export class App {
     const afterMove = applyPlacementBookkeeping(this.state, placement);
     this.gameLogger.recordDecision(this.state, placement, 'human', afterMove);
     this.state = afterMove;
+    this.markLastMove(placement);
     this.log(this.describe(placement));
     this.flushEngineLog();
     this.render();
@@ -411,6 +461,7 @@ export class App {
 
     setTimeout(async () => {
       if (this.generation !== myGeneration) return;
+      const startedAt = Date.now();
       const options = getMoveOptions(this.state);
       let placement: Placement;
       if (controller === 'random') {
@@ -425,10 +476,15 @@ export class App {
         placement = await requestAiMove(this.state);
       }
       if (this.generation !== myGeneration) return;
+      const minMs = this.opts.aiMinMoveMs ?? 450;
+      const wait = minMs - (Date.now() - startedAt);
+      if (wait > 0) await sleep(wait);
+      if (this.generation !== myGeneration) return;
 
       const afterMove = applyPlacementBookkeeping(this.state, placement);
       this.gameLogger.recordDecision(this.state, placement, controller, afterMove);
       this.state = afterMove;
+      this.markLastMove(placement);
       this.log(this.describe(placement));
       this.flushEngineLog();
       this.aiThinking = false;

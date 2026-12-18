@@ -35,6 +35,13 @@ export interface BoardHandles {
    *  that colour's triangle of the centre home square (finished pawns would
    *  otherwise all pile up on one tiny cell, so they're hidden instead). */
   setHomeCount: (color: Color, n: number) => void;
+  /** Receives every tap on the board as a fractional grid position (row/col in
+   *  cell units), before any pawn or cell handler. Return true if handled —
+   *  this is how near-miss taps on a phone still hit the closest target. Not
+   *  called when the board has no layout (e.g. jsdom in tests). */
+  setTapHandler: (handler: (pos: { row: number; col: number }) => boolean) => void;
+  /** Marks the square the last move landed on (in the mover's colour). */
+  setLastMove: (cell: Cell | null, color?: Color) => void;
 }
 
 function gridStyle(row: number, col: number, rowSpan = 1, colSpan = 1): string {
@@ -243,6 +250,38 @@ export function buildBoard(
     el.classList.toggle('none', n === 0);
   }
 
+  let tapHandler: ((pos: { row: number; col: number }) => boolean) | null = null;
+  board.addEventListener(
+    'click',
+    (e) => {
+      if (!tapHandler) return;
+      const rect = board.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const pos = {
+        row: ((e.clientY - rect.top) / rect.height) * GRID,
+        col: ((e.clientX - rect.left) / rect.width) * GRID,
+      };
+      if (tapHandler(pos)) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    },
+    true,
+  );
+
+  function setTapHandler(handler: (pos: { row: number; col: number }) => boolean) {
+    tapHandler = handler;
+  }
+
+  function setLastMove(cell: Cell | null, color?: Color) {
+    board.querySelectorAll('.last-move').forEach((el) => {
+      el.classList.remove('last-move', ...COLORS.map((c) => `last-move-${c}`));
+    });
+    if (!cell) return;
+    const el = board.querySelector<HTMLDivElement>(`[data-row="${cell.row}"][data-col="${cell.col}"]`);
+    if (el) el.classList.add('last-move', `last-move-${color}`);
+  }
+
   let cellClickHandler: ((cell: Cell) => void) | null = null;
   board.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
@@ -268,5 +307,7 @@ export function buildBoard(
     setActiveYard,
     diceOverlayEl,
     setHomeCount,
+    setTapHandler,
+    setLastMove,
   };
 }

@@ -21,6 +21,7 @@ function makeDom() {
     streakContainer: document.querySelector<HTMLDivElement>('#streak')!,
     newGameButton: document.querySelector<HTMLButtonElement>('#new-game')!,
     forfeitPauseMs: 0, // keep tests fast/deterministic; production defaults to 2000
+    aiMinMoveMs: 0,
     seatSelects: {
       red: document.querySelector<HTMLSelectElement>('#seat-red')!,
       blue: document.querySelector<HTMLSelectElement>('#seat-blue')!,
