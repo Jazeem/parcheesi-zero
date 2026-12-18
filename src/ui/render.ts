@@ -1,4 +1,5 @@
 import type { Color } from '../engine/types';
+import { HOME } from '../engine/types';
 import { COLORS } from '../engine/types';
 import { isSafeAbs, START_INDEX } from '../engine/board';
 import type { Cell } from './layout';
@@ -30,9 +31,9 @@ export interface BoardHandles {
    *  its children (dice, bonus chips) directly. Hidden when there's no active
    *  color (see setActiveYard). */
   diceOverlayEl: HTMLDivElement;
-  /** Shows how many of a colour's pawns have reached home, as a badge along
-   *  the bottom of its yard (finished pawns all share the one tiny centre
-   *  square, so they're hard to count there). */
+  /** Shows how many of a colour's pawns have reached home, as a number in
+   *  that colour's triangle of the centre home square (finished pawns would
+   *  otherwise all pile up on one tiny cell, so they're hidden instead). */
   setHomeCount: (color: Color, n: number) => void;
 }
 
@@ -69,9 +70,19 @@ export function buildBoard(
     yardEls[c] = yard;
   }
 
+  // The 3x3 hub is the home square: four triangles, each pointing at its
+  // colour's home column, holding that colour's finished-pawn count.
   const hub = document.createElement('div');
   hub.className = 'hub';
   hub.style.cssText = gridStyle(8, 8, 3, 3);
+  const homeCounts = {} as Record<Color, HTMLSpanElement>;
+  for (const c of COLORS) {
+    const count = document.createElement('span');
+    count.className = `home-count home-count-${c}`;
+    count.textContent = '0';
+    hub.appendChild(count);
+    homeCounts[c] = count;
+  }
   board.appendChild(hub);
 
   // Positioned over whichever yard is active (see setActiveYard); hidden via
@@ -129,17 +140,6 @@ export function buildBoard(
     });
   }
 
-  const homeBadges = {} as Record<Color, HTMLDivElement>;
-  for (const c of COLORS) {
-    const box = YARD_BOX[c];
-    const badge = document.createElement('div');
-    badge.className = `home-badge home-badge-${c}`;
-    // Bottom row of the yard, below the slot markers (rows 2 and 5) and clear of the dice (rows 0-1).
-    badge.style.cssText = gridStyle(box.row + box.size - 1, box.col + 1, 1, box.size - 2);
-    board.appendChild(badge);
-    homeBadges[c] = badge;
-  }
-
   container.appendChild(board);
 
   const pawnEls: Record<Color, PawnEl[]> = { red: [], blue: [], yellow: [], green: [] };
@@ -169,6 +169,8 @@ export function buildBoard(
   function setPawnPosition(color: Color, index: number, r: number, stackSlot?: number) {
     const cell = cellFor(color, r, index);
     const el = pawnEls[color][index].el;
+    // Finished pawns slide into the centre, then fade out: the hub's counts show them.
+    el.classList.toggle('at-home', r === HOME);
 
     // grid-row/grid-column aren't continuously interpolable, so a plain CSS
     // transition on them never actually animates — the pawn just teleports.
@@ -236,18 +238,9 @@ export function buildBoard(
   }
 
   function setHomeCount(color: Color, n: number) {
-    const badge = homeBadges[color];
-    if (badge.dataset.count === String(n)) return;
-    badge.dataset.count = String(n);
-    badge.replaceChildren();
-    const label = document.createElement('span');
-    label.textContent = `Home ${n}/4`;
-    badge.appendChild(label);
-    for (let i = 0; i < 4; i++) {
-      const pip = document.createElement('span');
-      pip.className = i < n ? 'home-pip filled' : 'home-pip';
-      badge.appendChild(pip);
-    }
+    const el = homeCounts[color];
+    el.textContent = String(n);
+    el.classList.toggle('none', n === 0);
   }
 
   let cellClickHandler: ((cell: Cell) => void) | null = null;

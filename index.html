@@ -11,15 +11,15 @@
         <h1>Parcheesi</h1>
         <div id="streak" class="streak" title="Your record against the bots (you play Red)"></div>
         <button id="new-game">New Game</button>
-        <label class="log-games"><input type="checkbox" id="log-games" checked /> Log games</label>
-        <button id="download-logs" title="Download the last 10 logged games as JSON">Download logs</button>
       </header>
       <main class="layout">
         <div id="board-container"></div>
         <aside class="sidebar">
           <div id="status" class="status"></div>
-          <h2>Log</h2>
-          <div id="log" class="log"></div>
+          <details class="log-details">
+            <summary>Log</summary>
+            <div id="log" class="log"></div>
+          </details>
         </aside>
       </main>
     </div>

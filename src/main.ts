@@ -9,6 +9,4 @@ new App({
   newGameButton: document.querySelector<HTMLButtonElement>('#new-game')!,
   // No seat menus: Red is always you, the other three are the live bot.
   seatSelects: {},
-  logToggle: document.querySelector<HTMLInputElement>('#log-games') ?? undefined,
-  downloadLogsButton: document.querySelector<HTMLButtonElement>('#download-logs') ?? undefined,
 });

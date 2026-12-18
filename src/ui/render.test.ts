@@ -2,14 +2,26 @@
 import { describe, expect, it } from 'vitest';
 import { buildBoard } from './render';
 
-describe('home count badge', () => {
-  it('shows how many of a colour’s pawns are home, as text and filled pips', () => {
+describe('home counts in the centre square', () => {
+  it('shows each colour’s finished-pawn count in its triangle', () => {
     const container = document.createElement('div');
     const board = buildBoard(container, () => {});
     board.setHomeCount('green', 3);
-    const badge = container.querySelector('.home-badge-green')!;
-    expect(badge.textContent).toBe('Home 3/4');
-    expect(badge.querySelectorAll('.home-pip.filled')).toHaveLength(3);
-    expect(badge.querySelectorAll('.home-pip')).toHaveLength(4);
+    const green = container.querySelector('.hub .home-count-green')!;
+    expect(green.textContent).toBe('3');
+    expect(green.classList.contains('none')).toBe(false);
+    const red = container.querySelector('.hub .home-count-red')!;
+    expect(red.textContent).toBe('0');
+    board.setHomeCount('red', 0);
+    expect(red.classList.contains('none')).toBe(true);
+  });
+
+  it('hides a pawn once it reaches home', () => {
+    const container = document.createElement('div');
+    const board = buildBoard(container, () => {});
+    board.setPawnPosition('blue', 0, 71);
+    expect(board.pawnEls.blue[0].el.classList.contains('at-home')).toBe(true);
+    board.setPawnPosition('blue', 0, 70);
+    expect(board.pawnEls.blue[0].el.classList.contains('at-home')).toBe(false);
   });
 });
