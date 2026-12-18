@@ -25,12 +25,17 @@ import { mulberry32 } from '../src/engine/rng';
 import type { BotPolicy } from '../src/ai/bots';
 import { mctsChoose, RANDOM_VALUE_MCTS_CONFIG } from '../src/ai/mcts';
 import { makeValueGreedyPolicy } from '../src/ai/value-greedy';
+import { expectimaxChoose } from '../src/ai/expectimax';
 import { loadValueFn } from './load-value-fn';
 
 function mctsPolicyFor(weightsPath: string, mode?: string): BotPolicy {
   const valueFn = loadValueFn(weightsPath);
   if (mode === 'oneply') return makeValueGreedyPolicy(valueFn, 0);
   const override = mode ? JSON.parse(mode) : {};
+  if (override.algo === 'expectimax') {
+    const cfg = { valueFn, beam: override.beam ?? 6, maxLeaves: override.maxLeaves ?? 2000, blend: override.blend ?? 1, depth: override.depth ?? 1, replyTemp: override.replyTemp ?? 0, threatLambda: override.threatLambda ?? 0, rollouts: override.rollouts };
+    return (s, o) => expectimaxChoose(s, o, cfg);
+  }
   const config = { ...RANDOM_VALUE_MCTS_CONFIG, ...override, valueFn };
   return (s, o, r) => mctsChoose(s, o, r, config);
 }

@@ -27,6 +27,10 @@ interface CheckpointRow {
   turnIndex: number;
   doubleStreak: number;
   winner: Color | null;
+  /** Optional search-value labels (scripts/label-search-values.ts): the
+   *  position's value for each color, in COLORS order, from a one-roll
+   *  expectimax look-ahead with the labelling net. */
+  v?: number[];
 }
 
 const args = process.argv.slice(2).filter((a) => a !== '--fresh');
@@ -119,14 +123,21 @@ function toRefs(groups: GameGroup[]): Uint32Array {
   return Uint32Array.from(refs);
 }
 
+// LABEL_MIX (env, default 0): weight on the row's search value `v` in the
+// training label; the rest is the game outcome. Rows without `v` use the
+// outcome alone.
+const labelMix = Number(process.env.LABEL_MIX ?? 0);
 function labelOf(ref: number): number {
-  return allRows[Math.floor(ref / COLORS.length)].winner === COLORS[ref % COLORS.length] ? 1 : 0;
+  const row = allRows[Math.floor(ref / COLORS.length)];
+  const p = ref % COLORS.length;
+  const outcome = row.winner === COLORS[p] ? 1 : 0;
+  return labelMix > 0 && row.v ? (1 - labelMix) * outcome + labelMix * row.v[p] : outcome;
 }
 
 function toExample(ref: number): Example {
   const row = allRows[Math.floor(ref / COLORS.length)];
   const perspective = COLORS[ref % COLORS.length];
-  return { features: encodeState(toGameState(row), perspective), label: row.winner === perspective ? 1 : 0 };
+  return { features: encodeState(toGameState(row), perspective), label: labelOf(ref) };
 }
 
 /** Same arithmetic, in the same order, as mlp.ts's meanLoss — but encoding lazily. */

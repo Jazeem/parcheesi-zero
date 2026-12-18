@@ -4,8 +4,25 @@
     {
       "name": "parcheesi-dev",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
       "port": 5173
+    },
+    {
+      "name": "parcheesi-pages-check",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "preview",
+        "--base",
+        "/parcheesi/",
+        "--port",
+        "4319",
+        "--strictPort"
+      ],
+      "port": 4319
     }
   ]
 }

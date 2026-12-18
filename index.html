@@ -14,26 +14,26 @@
           <label>Red <select id="seat-red">
             <option value="human" selected>You</option>
             <option value="ai">Superhuman AI</option>
-            <option value="value-net">Value-net bot (64-unit champion)</option>
+            <option value="value-net">Value-net bot (2-ply expectimax + rollouts)</option>
             <option value="heuristic">Heuristic bot</option>
             <option value="random">Random bot</option>
           </select></label>
           <label>Blue <select id="seat-blue">
-            <option value="value-net" selected>Value-net bot (64-unit champion)</option>
+            <option value="value-net" selected>Value-net bot (2-ply expectimax + rollouts)</option>
             <option value="ai">Superhuman AI</option>
             <option value="human">Human</option>
             <option value="heuristic">Heuristic bot</option>
             <option value="random">Random bot</option>
           </select></label>
           <label>Yellow <select id="seat-yellow">
-            <option value="value-net" selected>Value-net bot (64-unit champion)</option>
+            <option value="value-net" selected>Value-net bot (2-ply expectimax + rollouts)</option>
             <option value="ai">Superhuman AI</option>
             <option value="human">Human</option>
             <option value="heuristic">Heuristic bot</option>
             <option value="random">Random bot</option>
           </select></label>
           <label>Green <select id="seat-green">
-            <option value="value-net" selected>Value-net bot (64-unit champion)</option>
+            <option value="value-net" selected>Value-net bot (2-ply expectimax + rollouts)</option>
             <option value="ai">Superhuman AI</option>
             <option value="human">Human</option>
             <option value="heuristic">Heuristic bot</option>
@@ -41,6 +41,8 @@
           </select></label>
         </div>
         <button id="new-game">New Game</button>
+        <label class="log-games"><input type="checkbox" id="log-games" checked /> Log games</label>
+        <button id="download-logs" title="Download the last 10 logged games as JSON">Download logs</button>
       </header>
       <main class="layout">
         <div id="board-container"></div>

@@ -13,6 +13,7 @@ import type { BoardHandles } from './render';
 import { buildBoard } from './render';
 import type { Cell } from './layout';
 import { cellFor, computeStackSlots } from './layout';
+import { GameLogger } from './game-logger';
 
 const COLOR_LABEL: Record<Color, string> = { red: 'Red', blue: 'Blue', yellow: 'Yellow', green: 'Green' };
 
@@ -23,6 +24,9 @@ export interface AppOptions {
   streakContainer: HTMLElement;
   newGameButton: HTMLButtonElement;
   seatSelects: Partial<Record<Color, HTMLSelectElement>>;
+  /** Optional "Log games" checkbox and "Download logs" button (see game-logger.ts). */
+  logToggle?: HTMLInputElement;
+  downloadLogsButton?: HTMLButtonElement;
   /** How long to pause on a forfeited turn/bonus move so it's easy to follow,
    *  instead of the whole chain resolving instantly. Defaults to 2s; tests
    *  override this to 0 so they stay fast and deterministic. */
@@ -67,6 +71,8 @@ export class App {
    *  once. Reset whenever a fresh game starts. */
   private gameEndCounted = false;
   private static readonly STREAK_KEY = 'parcheesi-losing-streak';
+  /** Records every decision (state + placement) for later analysis. */
+  readonly gameLogger = new GameLogger();
 
   constructor(opts: AppOptions) {
     this.opts = opts;
@@ -74,6 +80,12 @@ export class App {
     this.board.setCellClickHandler((cell) => this.onCellClick(cell));
     opts.newGameButton.addEventListener('click', () => this.newGame());
     this.losingStreak = this.loadStreak();
+    if (opts.logToggle) {
+      opts.logToggle.checked = this.gameLogger.enabled;
+      opts.logToggle.addEventListener('change', () => this.gameLogger.setEnabled(opts.logToggle!.checked));
+    }
+    opts.downloadLogsButton?.addEventListener('click', () => this.gameLogger.download());
+    this.gameLogger.startGame(this.seatControllers());
     this.state = this.rolledFreshState();
     this.flushEngineLog();
     this.render();
@@ -142,6 +154,7 @@ export class App {
     this.gameEndCounted = false;
     this.opts.logContainer.innerHTML = '';
     this.shownLogSeq = 0;
+    this.gameLogger.startGame(this.seatControllers());
     this.state = this.rolledFreshState();
     this.flushEngineLog();
     this.render();
@@ -351,6 +364,7 @@ export class App {
     this.selectedPawn = null;
     this.pendingOptions = [];
     const afterMove = applyPlacementBookkeeping(this.state, placement);
+    this.gameLogger.recordDecision(this.state, placement, 'human', afterMove);
     this.state = afterMove;
     this.log(this.describe(placement));
     this.flushEngineLog();
@@ -377,6 +391,7 @@ export class App {
     if (this.state.winner) return;
     const color = currentColor(this.state);
     const controller = this.state.players[color].controller;
+    this.gameLogger.markTurnStart();
     if (controller === 'human') {
       this.renderSelectable();
       return;
@@ -395,8 +410,8 @@ export class App {
       } else if (controller === 'heuristic') {
         placement = heuristicPolicy(this.state, options, browserRng);
       } else if (controller === 'value-net') {
-        // The worker already defaults to NETWORK_LEAF_MCTS_CONFIG. Don't pass the
-        // config itself: it holds a function (valueFn), which postMessage can't clone.
+        // The worker defaults to 2-ply expectimax (LIVE_EXPECTIMAX_CONFIG). Don't pass a
+        // config: it holds a function (valueFn), which postMessage can't clone.
         placement = await requestAiMove(this.state);
       } else {
         placement = await requestAiMove(this.state);
@@ -404,6 +419,7 @@ export class App {
       if (this.generation !== myGeneration) return;
 
       const afterMove = applyPlacementBookkeeping(this.state, placement);
+      this.gameLogger.recordDecision(this.state, placement, controller, afterMove);
       this.state = afterMove;
       this.log(this.describe(placement));
       this.flushEngineLog();

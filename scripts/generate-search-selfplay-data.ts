@@ -14,6 +14,7 @@
  *
  * Usage: tsx scripts/generate-search-selfplay-data.ts <gameCount> <seedOffset> <outFile> [weightsPath]
  * Env: MAX_ITERS overrides maxIterations (default: the live bot's 4000).
+ *      ALGO=expectimax plays every seat with expectimaxChoose instead (BEAM, default 6).
  */
 import { createInitialState } from '../src/engine/game';
 import {
@@ -29,6 +30,7 @@ import { COLORS } from '../src/engine/types';
 import { mulberry32 } from '../src/engine/rng';
 import { loadValueFn } from './load-value-fn';
 import { mctsChoose, NETWORK_LEAF_MCTS_CONFIG, type MctsConfig } from '../src/ai/mcts';
+import { expectimaxChoose } from '../src/ai/expectimax';
 import { appendFileSync, writeFileSync } from 'fs';
 
 const [countArg, offsetArg, outArg, weightsArg] = process.argv.slice(2);
@@ -42,6 +44,10 @@ const config: MctsConfig = {
   valueFn: loadValueFn(weightsPath),
   ...(process.env.MAX_ITERS ? { maxIterations: Number(process.env.MAX_ITERS) } : {}),
 };
+
+const xcfg = { valueFn: config.valueFn, beam: Number(process.env.BEAM ?? 6), maxLeaves: 2000, blend: 1 };
+const choose = (st: GameState, opts: ReturnType<typeof getMoveOptions>, r: () => number) =>
+  process.env.ALGO === 'expectimax' ? expectimaxChoose(st, opts, xcfg) : mctsChoose(st, opts, r, config);
 
 const seats = COLORS.map((c) => ({ color: c, controller: 'ai' as const }));
 writeFileSync(outFile, '');
@@ -58,7 +64,7 @@ for (let g = 0; g < gameCount; g++) {
   while (!state.winner && guard < 8000) {
     guard++;
     const options = getMoveOptions(state);
-    const placement = mctsChoose(state, options, rng, config);
+    const placement = choose(state, options, rng);
     const afterPlacement = applyPlacementBookkeeping(state, placement);
     if (afterPlacement.winner) {
       state = afterPlacement;

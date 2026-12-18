@@ -25,3 +25,6 @@ scripts/data
 *.njsproj
 *.sln
 *.sw?
+
+# Browser game logs (written by the dev server, see vite.config.ts)
+game-logs

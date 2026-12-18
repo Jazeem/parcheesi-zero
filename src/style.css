@@ -82,7 +82,8 @@ body {
 }
 
 .seats select,
-#new-game {
+#new-game,
+#download-logs {
   font: inherit;
   padding: 6px 8px;
   border-radius: 6px;
@@ -94,6 +95,19 @@ body {
 #new-game {
   cursor: pointer;
   font-weight: 600;
+}
+
+#download-logs {
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.log-games {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .layout {

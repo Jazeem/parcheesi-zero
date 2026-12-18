@@ -16,6 +16,8 @@ const app = new App({
   streakContainer: document.querySelector<HTMLDivElement>('#streak')!,
   newGameButton: document.querySelector<HTMLButtonElement>('#new-game')!,
   seatSelects,
+  logToggle: document.querySelector<HTMLInputElement>('#log-games') ?? undefined,
+  downloadLogsButton: document.querySelector<HTMLButtonElement>('#download-logs') ?? undefined,
 });
 
 for (const sel of Object.values(seatSelects)) {

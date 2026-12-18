@@ -2,6 +2,12 @@
 
 A from-scratch Parcheesi implementation with a strong AI opponent, playable in the browser.
 
+**Play it: https://jazeem.github.io/parcheesi-zero/**
+
+The bots use a small neural value network (trained from self-play and search) inside a
+2-ply expectimax search, with short rollouts to break near-ties. Every bot plays for its
+own win. How it got here, experiment by experiment, is in [BENCHMARKS.md](BENCHMARKS.md).
+
 ## Running it
 
 ```bash
