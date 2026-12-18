@@ -490,6 +490,76 @@ body {
   background: var(--bg);
 }
 
+/* ---------- Win celebration ----------
+   A passive confetti shower over the board: never blocks taps, clears itself. */
+.celebration {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.confetti {
+  position: absolute;
+  top: -6%;
+  width: 8px;
+  height: 13px;
+  border-radius: 2px;
+  opacity: 0;
+  animation-name: confetti-fall;
+  animation-timing-function: cubic-bezier(0.3, 0.6, 0.5, 1);
+  animation-fill-mode: forwards;
+}
+
+.confetti-round {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+@keyframes confetti-fall {
+  0% {
+    top: -6%;
+    opacity: 1;
+    transform: translateX(0) rotate(0deg);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    top: 104%;
+    opacity: 0;
+    transform: translateX(var(--drift)) rotate(var(--spin));
+  }
+}
+
+/* The winner's yard glows in its colour while the confetti falls. */
+.board:has(.celebration-red) .yard-red,
+.board:has(.celebration-blue) .yard-blue,
+.board:has(.celebration-yellow) .yard-yellow,
+.board:has(.celebration-green) .yard-green {
+  opacity: 1;
+  animation: winner-glow 0.9s ease-in-out 5;
+}
+
+@keyframes winner-glow {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.25) saturate(1.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti {
+    display: none;
+  }
+}
+
 /* ---------- Phones ---------- */
 @media (max-width: 640px) {
   #app {

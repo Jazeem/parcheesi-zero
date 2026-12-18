@@ -122,9 +122,11 @@ export class App {
   private maybeHandleGameEnd() {
     if (!this.state.winner || this.gameEndCounted) return;
     this.gameEndCounted = true;
+    const winner = this.state.winner;
     const humanColors = COLORS.filter((c) => this.state.players[c].controller === 'human');
+    this.board.celebrate(winner);
     if (humanColors.length === 0) return;
-    if (humanColors.includes(this.state.winner)) this.wins++;
+    if (humanColors.includes(winner)) this.wins++;
     else this.losses++;
     this.saveRecord();
   }
@@ -167,6 +169,7 @@ export class App {
     this.opts.logContainer.innerHTML = '';
     this.shownLogSeq = 0;
     this.board.setLastMove(null);
+    this.board.celebrate(null);
     this.gameLogger.startGame(this.seatControllers());
     this.state = this.rolledFreshState();
     this.flushEngineLog();

@@ -24,4 +24,15 @@ describe('home counts in the centre square', () => {
     board.setPawnPosition('blue', 0, 70);
     expect(board.pawnEls.blue[0].el.classList.contains('at-home')).toBe(false);
   });
+
+  it('shows a passive win celebration that can be cleared', () => {
+    const container = document.createElement('div');
+    const board = buildBoard(container, () => {});
+    board.celebrate('green');
+    const overlay = container.querySelector('.celebration-green')!;
+    expect(overlay.querySelectorAll('.confetti').length).toBeGreaterThan(20);
+    expect(overlay.textContent).toBe('');
+    board.celebrate(null);
+    expect(container.querySelector('.celebration')).toBeNull();
+  });
 });

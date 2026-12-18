@@ -1,7 +1,7 @@
 import './style.css';
 import { App } from './ui/app';
 
-new App({
+const app = new App({
   boardContainer: document.querySelector<HTMLDivElement>('#board-container')!,
   logContainer: document.querySelector<HTMLDivElement>('#log')!,
   statusContainer: document.querySelector<HTMLDivElement>('#status')!,
@@ -10,3 +10,6 @@ new App({
   // No seat menus: Red is always you, the other three are the live bot.
   seatSelects: {},
 });
+
+// Dev-only handle for poking at the running app from the browser console.
+if (import.meta.env.DEV) (window as unknown as { __app: App }).__app = app;

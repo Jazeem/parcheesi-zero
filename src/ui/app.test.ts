@@ -132,6 +132,21 @@ describe('App DOM wiring', () => {
     await app.whenIdle();
   });
 
+  it('celebrates the winner once the game ends, and counts the result', async () => {
+    const opts = makeDom();
+    const app = new App(opts);
+    await app.whenIdle();
+
+    (app as any).state = { ...(app as any).state, winner: 'red' };
+    (app as any).render();
+    expect(opts.boardContainer.querySelector('.celebration-red')).not.toBeNull();
+    expect(opts.streakContainer.textContent).toContain('Won 1');
+
+    app.newGame();
+    expect(opts.boardContainer.querySelector('.celebration')).toBeNull();
+    await app.whenIdle();
+  });
+
   it('new game button resets the board without throwing', async () => {
     const opts = makeDom();
     const app = new App(opts);

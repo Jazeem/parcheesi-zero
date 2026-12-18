@@ -42,6 +42,10 @@ export interface BoardHandles {
   setTapHandler: (handler: (pos: { row: number; col: number }) => boolean) => void;
   /** Marks the square the last move landed on (in the mover's colour). */
   setLastMove: (cell: Cell | null, color?: Color) => void;
+  /** A passive confetti shower in the winner's colour over the board, which
+   *  clears itself after a few seconds and never blocks taps. Pass null to
+   *  clear it early (e.g. on a new game). */
+  celebrate: (color: Color | null) => void;
 }
 
 function gridStyle(row: number, col: number, rowSpan = 1, colSpan = 1): string {
@@ -280,6 +284,32 @@ export function buildBoard(
     if (el) el.classList.add('last-move', `last-move-${color}`);
   }
 
+  const CONFETTI_COLORS: Record<Color, string> = { red: '#e24b4b', blue: '#2f7de1', yellow: '#e0a718', green: '#3a9d55' };
+
+  let celebrationTimer: ReturnType<typeof setTimeout> | undefined;
+  function celebrate(color: Color | null) {
+    clearTimeout(celebrationTimer);
+    board.querySelector('.celebration')?.remove();
+    if (!color) return;
+    const overlay = document.createElement('div');
+    overlay.className = `celebration celebration-${color}`;
+    const palette = [CONFETTI_COLORS[color], CONFETTI_COLORS[color], '#ffd23f', '#ffffff'];
+    for (let i = 0; i < 90; i++) {
+      const bit = document.createElement('span');
+      bit.className = i % 3 === 0 ? 'confetti confetti-round' : 'confetti';
+      bit.style.left = `${Math.random() * 100}%`;
+      bit.style.background = palette[i % palette.length];
+      bit.style.animationDelay = `${Math.random() * 1.2}s`;
+      bit.style.animationDuration = `${2.4 + Math.random() * 1.8}s`;
+      bit.style.setProperty('--drift', `${(Math.random() - 0.5) * 120}px`);
+      bit.style.setProperty('--spin', `${(Math.random() < 0.5 ? -1 : 1) * (360 + Math.random() * 720)}deg`);
+      overlay.appendChild(bit);
+    }
+    board.appendChild(overlay);
+    // Longest piece: 1.2s delay + 4.2s fall.
+    celebrationTimer = setTimeout(() => overlay.remove(), 5600);
+  }
+
   let cellClickHandler: ((cell: Cell) => void) | null = null;
   board.addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
@@ -307,5 +337,6 @@ export function buildBoard(
     setHomeCount,
     setTapHandler,
     setLastMove,
+    celebrate,
   };
 }
