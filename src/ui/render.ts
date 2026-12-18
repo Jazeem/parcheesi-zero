@@ -48,11 +48,6 @@ function gridStyle(row: number, col: number, rowSpan = 1, colSpan = 1): string {
   return `grid-row: ${row + 1} / span ${rowSpan}; grid-column: ${col + 1} / span ${colSpan};`;
 }
 
-/** Fixed abs index that the printed board numbering treats as square "1",
- *  matching the reference board. This is a physical-layout constant, not tied
- *  to any particular color, so it stays put even as colors are reassigned. */
-const NUMBERING_ANCHOR_ABS = 17;
-
 function markCellCoords(el: HTMLElement, cell: Cell) {
   el.dataset.row = String(cell.row);
   el.dataset.col = String(cell.col);
@@ -108,15 +103,6 @@ export function buildBoard(
     }
     div.style.cssText = gridStyle(cell.row, cell.col);
     markCellCoords(div, cell);
-    const label = document.createElement('span');
-    label.className = 'cell-num';
-    // The printed numbering is a fixed property of the physical board layout
-    // (matching the reference image), independent of which color currently
-    // occupies which arm — so this anchors to a fixed abs index, not to
-    // "whichever color is currently called green".
-    const displayNum = ((abs - NUMBERING_ANCHOR_ABS + RING.length) % RING.length) + 1;
-    label.textContent = String(displayNum);
-    div.appendChild(label);
     board.appendChild(div);
   });
 
@@ -236,11 +222,11 @@ export function buildBoard(
       diceOverlayEl.hidden = true;
       return;
     }
+    // Centred in the yard, in the gap between its two rows of pawn slots
+    // (slot rows 2 and 5), so the dice never touch the pawns.
     const box = YARD_BOX[color];
-    const colSpan = 4;
-    const colOffset = Math.floor((box.size - colSpan) / 2);
     diceOverlayEl.className = `dice-overlay dice-overlay-${color}`;
-    diceOverlayEl.style.cssText = gridStyle(box.row, box.col + colOffset, 2, colSpan);
+    diceOverlayEl.style.cssText = gridStyle(box.row + 3, box.col + 1, 2, box.size - 2);
     diceOverlayEl.hidden = false;
   }
 
