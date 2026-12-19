@@ -284,7 +284,13 @@ export function buildBoard(
     if (el) el.classList.add('last-move', `last-move-${color}`);
   }
 
-  const CONFETTI_COLORS: Record<Color, string> = { red: '#e24b4b', blue: '#2f7de1', yellow: '#e0a718', green: '#3a9d55' };
+  // Shades of the winner's colour only (base, lighter, darker).
+  const CONFETTI_COLORS: Record<Color, string[]> = {
+    red: ['#e24b4b', '#f08080', '#b83232'],
+    blue: ['#2f7de1', '#6fa5ee', '#1f5bb0'],
+    yellow: ['#e0a718', '#f0c757', '#b08010'],
+    green: ['#3a9d55', '#6fc286', '#27773e'],
+  };
 
   let celebrationTimer: ReturnType<typeof setTimeout> | undefined;
   function celebrate(color: Color | null) {
@@ -293,7 +299,7 @@ export function buildBoard(
     if (!color) return;
     const overlay = document.createElement('div');
     overlay.className = `celebration celebration-${color}`;
-    const palette = [CONFETTI_COLORS[color], CONFETTI_COLORS[color], '#ffd23f', '#ffffff'];
+    const palette = CONFETTI_COLORS[color];
     for (let i = 0; i < 90; i++) {
       const bit = document.createElement('span');
       bit.className = i % 3 === 0 ? 'confetti confetti-round' : 'confetti';
