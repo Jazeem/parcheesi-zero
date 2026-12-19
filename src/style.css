@@ -82,6 +82,23 @@ body {
   font-weight: 600;
 }
 
+.code-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.code-link:hover {
+  border-color: var(--text);
+}
+
 .layout {
   display: flex;
   flex-wrap: wrap;
@@ -444,6 +461,21 @@ body {
   font-size: 11px;
 }
 
+.about {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.about p {
+  margin: 6px 0 0;
+  opacity: 0.85;
+}
+
+.about a {
+  color: inherit;
+  font-weight: 600;
+}
+
 .log-details {
   display: flex;
   flex-direction: column;
@@ -567,18 +599,40 @@ body {
   }
 
   .topbar {
-    gap: 8px;
+    gap: 6px;
     margin-bottom: 10px;
     padding: 0 4px;
   }
 
   .topbar h1 {
-    font-size: 22px;
+    font-size: 21px;
+  }
+
+  .streak {
+    font-size: 13px;
+    padding: 6px 8px;
   }
 
   #new-game {
     order: 3;
-    padding: 8px 14px;
+    padding: 8px 10px;
+  }
+
+  /* Icon only, borderless, so the whole top bar still fits on one row. */
+  .code-link {
+    order: 3;
+    padding: 6px 2px;
+    border: none;
+    background: none;
+  }
+
+  .code-link svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .code-link span {
+    display: none;
   }
 
   .layout {

@@ -107,8 +107,9 @@ documented simplifications:
   start square, exiting onto it captures them instead of being blocked.
 - **Blockades**: two pawns on one square physically fill it — nothing can pass
   through or land on it, not even another pawn of the same color (so a square
-  caps out at 2 pawns). The shared home square is the one exception, since
-  every finished pawn of every color piles up there. Rolling a **double** is
+  caps out at 2 pawns). Blockades only exist on the shared ring: any number
+  of a player's pawns may share a square of their private home column, and
+  every finished pawn of every color piles up on the shared home square. Rolling a **double** is
   a forcing move for a player with a blockade of their own, but only for the
   **first** of the two dice: they must move a pawn out of it, breaking it up,
   rather than moving a pawn that isn't part of one (with two blockades,
@@ -126,7 +127,9 @@ documented simplifications:
   roll; if it can't legally be used by anything, it's forfeited.
 - **Doubles** are the only way to get an extra *roll*: they grant one, and
   three consecutive doubles forfeits the remainder of the turn and sends that
-  player's most advanced pawn back to the yard.
+  player's most advanced pawn on the shared ring back to the yard. Pawns in
+  their private home column are safe; with no pawn on the ring, nothing is
+  sent back.
 - The game ends as soon as one player brings all 4 pawns home (ranking the
   remaining finishers is not implemented).
 

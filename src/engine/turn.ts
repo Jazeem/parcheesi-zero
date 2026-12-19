@@ -1,5 +1,5 @@
 import type { GameState, Placement } from './types';
-import { YARD, HOME, CAPTURE_BONUS_PIPS, HOME_BONUS_PIPS } from './types';
+import { YARD, HOME_ENTRANCE, CAPTURE_BONUS_PIPS, HOME_BONUS_PIPS } from './types';
 import { applyPlacement, cloneState, hasAnyLegalMove, legalPlacements, isPawnInBlockade, EXIT_ROLL } from './rules';
 
 export type Rng = () => number;
@@ -21,11 +21,14 @@ function appendLog(state: GameState, entry: string): GameState {
   return { ...state, log, logSeq: state.logSeq + 1 };
 }
 
+/** The three-doubles penalty target: the most advanced pawn still on the
+ *  shared ring. Pawns in their private home column are safe; with no pawn on
+ *  the ring, nothing is sent back. */
 function findMostAdvancedPawn(state: GameState, color: GameState['order'][number]): number {
   let best = -1;
   let bestR = -1;
   state.players[color].pawns.forEach((r, i) => {
-    if (r > YARD && r < HOME && r > bestR) {
+    if (r > YARD && r < HOME_ENTRANCE && r > bestR) {
       bestR = r;
       best = i;
     }
@@ -52,7 +55,12 @@ export function performRoll(state: GameState, rng: Rng, streakBase: number): Gam
   if (isDouble && newStreak >= 3) {
     const idx = findMostAdvancedPawn(s, color);
     if (idx !== -1) s.players[color].pawns[idx] = YARD;
-    s = appendLog(s, `${color} rolled three doubles in a row — a pawn is sent back to the yard.`);
+    s = appendLog(
+      s,
+      idx !== -1
+        ? `${color} rolled three doubles in a row — their most advanced pawn on the ring is sent back to the yard.`
+        : `${color} rolled three doubles in a row — no pawn on the ring, so nothing is sent back.`,
+    );
     s.doubleStreak = 0;
     s.bonusMoves = [];
     s.diceQueue = [];

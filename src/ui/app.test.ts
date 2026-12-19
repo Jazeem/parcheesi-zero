@@ -213,6 +213,29 @@ describe('App DOM wiring', () => {
     expect(opts.logContainer.textContent).toContain('entry 201');
   });
 
+  it('still pauses on a forfeited turn once state.log is capped (late game)', async () => {
+    const opts = { ...makeDom(), forfeitPauseMs: 60 };
+    const app = new App(opts);
+    await app.whenIdle();
+
+    const s = (app as any).state;
+    const capped = Array.from({ length: 80 }, (_, i) => `entry ${i + 121}`);
+    const red = s.order.indexOf('red');
+    const stuck = {
+      ...s,
+      players: { ...s.players, red: { ...s.players.red, pawns: [-1, -1, -1, -1] } },
+      turnIndex: red,
+      diceQueue: [1, 2], // no 5 to leave the yard: unusable
+      bonusMoves: [],
+      doubleStreak: 0,
+      log: capped,
+      logSeq: 200,
+    };
+    const started = Date.now();
+    await (app as any).settleAnimated(stuck);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(55);
+  });
+
   it('highlights the yard of whoever\'s turn it is, and moves the highlight when the turn changes', async () => {
     const opts = makeDom();
     const app = new App(opts);

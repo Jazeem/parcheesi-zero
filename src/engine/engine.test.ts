@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from './game';
 import type { Rng } from './turn';
-import { startGame, applyTurnPlacement, applyPlacementBookkeeping, getMoveOptions, rollForGameStart, settleSteps } from './turn';
+import { startGame, applyTurnPlacement, applyPlacementBookkeeping, getMoveOptions, rollForGameStart, settleSteps, performRoll } from './turn';
 import { legalPlacements, hasAnyLegalMove, EXIT_ROLL } from './rules';
 import { COLORS, LAST_RING_R } from './types';
 import { absSquare, isSafeAbs, START_INDEX } from './board';
@@ -372,6 +372,14 @@ describe('blockades', () => {
     expect(move).toBeUndefined();
   });
 
+  it('a private home-column square has no cap — a third and fourth pawn may join', () => {
+    const state = createInitialState(seats);
+    state.players.red.pawns = [62, 67, 67, 67];
+    const move = legalPlacements(state, 'red', 5).find((m) => m.pawn.index === 0); // 62 -> 67
+    expect(move).toBeDefined();
+    expect(move!.formsBlockade).toBe(false);
+  });
+
   it('a third same-color pawn cannot exit the yard onto a square already holding a pair', () => {
     let state = createInitialState(seats);
     const startAbs = absSquare('red', 0);
@@ -600,5 +608,25 @@ describe('log', () => {
     }
     expect(state.logSeq).toBeGreaterThan(80);
     expect(state.log.length).toBeLessThanOrEqual(80);
+  });
+});
+
+describe('three doubles penalty', () => {
+  function stateWith(pawns: [number, number, number, number]) {
+    const s = createInitialState(COLORS.map((c) => ({ color: c, controller: 'ai' as const })));
+    s.players.red.pawns = pawns;
+    return s;
+  }
+
+  it('sends back the most advanced pawn on the ring, not one in the home column', () => {
+    const after = performRoll(stateWith([66, 40, 10, -1]), scriptedRng([[3, 3]]), 2);
+    expect(after.players.red.pawns).toEqual([66, -1, 10, -1]);
+  });
+
+  it('sends nothing back when every pawn is in the home column, yard or home', () => {
+    const after = performRoll(stateWith([66, 70, 71, -1]), scriptedRng([[3, 3]]), 2);
+    expect(after.players.red.pawns).toEqual([66, 70, 71, -1]);
+    expect(after.diceQueue).toEqual([]);
+    expect(after.log.at(-1)).toMatch(/nothing is sent back/);
   });
 });

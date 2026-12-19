@@ -158,9 +158,10 @@ export function legalPlacements(state: GameState, color: Color, die: number): Pl
     if (toR > HOME) return; // overshoot not allowed
     if (!pathClear(blockades, color, r, toR)) return;
     // A blockade already caps out at 2 pawns — no third pawn of the same
-    // color may stack on top of it either (the shared home square is the one
-    // exception, since every finished pawn of every color piles up there).
-    if (toR < HOME && ownCountAt(state, color, toR, i) >= 2) return;
+    // color may stack on top of it either. Off the ring there's no cap: any
+    // number of a color's pawns may share a private home-column square, and
+    // every finished pawn of every color piles up on the shared home square.
+    if (toR <= LAST_RING_R && ownCountAt(state, color, toR, i) >= 2) return;
 
     let captures: PawnRef[] = [];
     if (toR <= LAST_RING_R) {

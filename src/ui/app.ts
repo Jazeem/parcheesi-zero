@@ -212,7 +212,9 @@ export class App {
   private async settleAnimated(fromState: GameState): Promise<void> {
     const myGeneration = this.generation;
     const pauseMs = this.opts.forfeitPauseMs ?? 2000;
-    let prevLogLength = fromState.log.length;
+    // logSeq, not log.length: the log is capped, so late in a game its length
+    // stops growing and forfeits would flash past without a pause.
+    let prevLogSeq = fromState.logSeq;
 
     for (const step of settleSteps(fromState, browserRng)) {
       if (this.generation !== myGeneration) return;
@@ -220,8 +222,8 @@ export class App {
       this.flushEngineLog();
       this.render();
 
-      const forfeited = step.log.length > prevLogLength;
-      prevLogLength = step.log.length;
+      const forfeited = step.logSeq > prevLogSeq;
+      prevLogSeq = step.logSeq;
       if (forfeited) await sleep(pauseMs);
       if (this.generation !== myGeneration) return;
     }
