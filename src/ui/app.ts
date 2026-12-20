@@ -87,6 +87,19 @@ export class App {
       this.newGame();
     });
     this.loadRecord();
+    // Keep the shown record current when another tab updates it, or when
+    // Safari restores this page from its back/forward cache.
+    const refreshRecord = () => {
+      this.loadRecord();
+      this.renderStreak();
+    };
+    window.addEventListener('storage', (e) => {
+      if (e.key === App.RECORD_KEY || e.key === null) refreshRecord();
+    });
+    window.addEventListener('pageshow', refreshRecord);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refreshRecord();
+    });
     if (opts.logToggle) {
       opts.logToggle.checked = this.gameLogger.enabled;
       opts.logToggle.addEventListener('change', () => this.gameLogger.setEnabled(opts.logToggle!.checked));
@@ -112,10 +125,18 @@ export class App {
   }
 
   private saveRecord() {
+    const value = JSON.stringify({ wins: this.wins, losses: this.losses });
     try {
-      localStorage.setItem(App.RECORD_KEY, JSON.stringify({ wins: this.wins, losses: this.losses }));
+      localStorage.setItem(App.RECORD_KEY, value);
     } catch {
-      // Private browsing / storage disabled — the record just won't persist across reloads.
+      // Most likely storage is full (the game logs are the big item): drop
+      // them and try again — the record matters more.
+      this.gameLogger.clearStored();
+      try {
+        localStorage.setItem(App.RECORD_KEY, value);
+      } catch {
+        // Private browsing / storage disabled — the record just won't persist across reloads.
+      }
     }
   }
 
@@ -126,6 +147,9 @@ export class App {
     const humanColors = COLORS.filter((c) => this.state.players[c].controller === 'human');
     this.board.celebrate(winner);
     if (humanColors.length === 0) return;
+    // Re-read first: another tab may have recorded games since this page
+    // loaded, and saving this page's stale copy would roll the count back.
+    this.loadRecord();
     if (humanColors.includes(winner)) this.wins++;
     else this.losses++;
     this.saveRecord();

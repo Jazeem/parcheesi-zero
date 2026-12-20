@@ -147,6 +147,48 @@ describe('App DOM wiring', () => {
     await app.whenIdle();
   });
 
+  it('adds a result to the stored record, not to a stale copy from page load (another tab)', async () => {
+    localStorage.clear();
+    const opts = makeDom();
+    const app = new App(opts);
+    await app.whenIdle();
+    // Another tab records games after this page loaded.
+    localStorage.setItem('parcheesi-record', JSON.stringify({ wins: 3, losses: 7 }));
+
+    (app as any).state = { ...(app as any).state, winner: 'red' };
+    (app as any).render();
+    expect(opts.streakContainer.textContent).toBe('Won 4 · Lost 7');
+    expect(JSON.parse(localStorage.getItem('parcheesi-record')!)).toEqual({ wins: 4, losses: 7 });
+    app.newGame();
+    await app.whenIdle();
+    localStorage.clear();
+  });
+
+  it('frees the game logs and still saves the record when storage is full', async () => {
+    localStorage.clear();
+    const opts = makeDom();
+    const app = new App(opts);
+    await app.whenIdle();
+    localStorage.setItem('parcheesi-game-logs', '[]');
+    const realSetItem = Storage.prototype.setItem;
+    // Simulate a full quota: writes fail while the big log entry is present.
+    Storage.prototype.setItem = function (this: Storage, k: string, v: string) {
+      if (this.getItem('parcheesi-game-logs') !== null) throw new DOMException('full', 'QuotaExceededError');
+      return realSetItem.call(this, k, v);
+    };
+    try {
+      (app as any).state = { ...(app as any).state, winner: 'blue' };
+      (app as any).render();
+    } finally {
+      Storage.prototype.setItem = realSetItem;
+    }
+    expect(localStorage.getItem('parcheesi-game-logs')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('parcheesi-record')!)).toEqual({ wins: 1, losses: 0 });
+    app.newGame();
+    await app.whenIdle();
+    localStorage.clear();
+  });
+
   it('new game button resets the board without throwing', async () => {
     const opts = makeDom();
     const app = new App(opts);

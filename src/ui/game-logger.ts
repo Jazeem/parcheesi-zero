@@ -28,6 +28,11 @@ export const LIVE_BOT_LABEL = 'td1 + beam-6 2-ply expectimax + rollouts(n42,s4,e
 const ENABLED_KEY = 'parcheesi-game-logging';
 const STORE_KEY = 'parcheesi-game-logs';
 const MAX_STORED_GAMES = 10;
+/** A full game is ~330K characters of JSON, and Safari allows only ~5 MB of
+ *  localStorage per site, so ten games could fill it — and then every other
+ *  write (the win/loss record included) fails silently. Keep the stored logs
+ *  well under that. */
+const MAX_STORED_CHARS = 1_000_000;
 
 function stripLog(state: GameState): Omit<GameState, 'log' | 'logSeq'> {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -108,7 +113,12 @@ export class GameLogger {
       const all = this.storedGames().filter((g) => g.id !== r.id);
       all.push(r);
       while (all.length > MAX_STORED_GAMES) all.shift();
-      localStorage.setItem(STORE_KEY, JSON.stringify(all));
+      let json = JSON.stringify(all);
+      while (all.length > 1 && json.length > MAX_STORED_CHARS) {
+        all.shift();
+        json = JSON.stringify(all);
+      }
+      localStorage.setItem(STORE_KEY, json);
     } catch {
       // quota or storage unavailable — the dev-server copy (if any) still lands
     }
@@ -116,6 +126,16 @@ export class GameLogger {
       fetch('/__gamelog', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(r) }).catch(
         () => {},
       );
+    }
+  }
+
+  /** Frees the space the stored logs take (used when a more important write,
+   *  like the win/loss record, fails for lack of room). */
+  clearStored() {
+    try {
+      localStorage.removeItem(STORE_KEY);
+    } catch {
+      // storage unavailable
     }
   }
 
