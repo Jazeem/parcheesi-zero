@@ -10,7 +10,8 @@
  * split and make validation loss look better than it is), trains, and
  * writes the real weights over the placeholder.
  *
- * Usage: tsx scripts/train-value-net.ts [glob] [hiddenSize] [epochs] [learningRate]
+ * Usage: tsx scripts/train-value-net.ts [dataDir] [hiddenSize] [epochs] [learningRate] [--fresh]
+ *   env: LABEL_MIX, INIT_WEIGHTS (warm-start net), OUTPUT_PATH, SNAPSHOT_DIR, SNAPSHOTS_PER_EPOCH
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
@@ -167,7 +168,9 @@ const priorBaseline = -(0.25 * Math.log(0.25) + 0.75 * Math.log(0.75));
 console.log(`Empirical-prior baseline loss (~0.25 win rate): ${priorBaseline.toFixed(4)}`);
 
 const trainRng = mulberry32(42);
-const currentWeightsPath = 'src/ai/value-net-weights.json';
+// INIT_WEIGHTS (env): the net to warm-start from — normally the current
+// champion. Defaults to the live net.
+const currentWeightsPath = process.env.INIT_WEIGHTS ?? 'src/ai/value-net-weights.json';
 let mlp: Mlp;
 if (!forceFresh && existsSync(currentWeightsPath)) {
   const existing = deserializeMlp(readFileSync(currentWeightsPath, 'utf8'));

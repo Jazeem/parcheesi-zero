@@ -45,6 +45,17 @@ Each new bot has to beat the current champion before it replaces it:
    and that is the point: lucky streaks don't get promoted.
 6. **Repeat** with the new champion generating the next round of games.
 
+**Does the loop work on its own?** The live network was not grown by this exact loop
+alone; it came out of a longer path of earlier experiments (see `BENCHMARKS.md`). So
+the loop was also run from scratch, starting from a randomly initialised network with
+no other data. Twelve promotions in about 31 hours took it from random play to a strong
+bot; it then stopped improving (four failed attempts in a row). That from-scratch
+champion still lost to the then-live network (td1), 46% to 54%. What finally beat td1 was
+one more turn of the loop on td1 itself: 2,000 games played by the full live bot
+(rollout tie-break included), added to td1's earlier training data. The resulting network,
+td2, won two independent tests against td1 (52.3%, then 53.6% with the full live search)
+and is the one playing now.
+
 Changes to the search itself (beam width, depth, the rollout tie-break) go through the
 same head-to-head gate. The final judge is a human: the current champion beat its author
 15 games in a row.
@@ -58,7 +69,10 @@ npm run build    # production build
 npm test         # engine, AI and UI tests (vitest)
 ```
 
-One round of the arms-race loop (each script's header has the details):
+One round of the arms-race loop (each script's header has the details). To start
+from scratch instead of the live net, create a random network with
+`npx tsx scripts/init-value-net.ts champ_0.json` and point the steps below at it
+(`INIT_WEIGHTS=champ_0.json` for training).
 
 ```bash
 # 1. self-play games with the live bot (run several shards in parallel)
