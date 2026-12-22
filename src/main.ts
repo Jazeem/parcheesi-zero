@@ -1,5 +1,8 @@
 import './style.css';
 import { App } from './ui/app';
+import { BOT_VERSION } from './ui/game-logger';
+
+document.querySelector<HTMLDivElement>('#bot-version')!.textContent = `Bot: ${BOT_VERSION}`;
 
 const app = new App({
   boardContainer: document.querySelector<HTMLDivElement>('#board-container')!,
