@@ -9,8 +9,8 @@ teaming up against the human.
 
 ## How the bot plays
 
-1. **Value network.** A small neural network (326 board features → 64 hidden units → 1
-   output) looks at a position from one player's point of view and estimates that
+1. **Value network.** A small neural network (646 board features → 256 → 32 hidden units
+   → 1 output) looks at a position from one player's point of view and estimates that
    player's chance of winning.
 2. **2-ply expectimax search.** For the current roll, the bot lists every legal way to
    play it and keeps the 6 the network likes best. For each of those, it looks one turn
@@ -28,37 +28,37 @@ device. A slower phone just thinks longer.
 
 Each new bot has to beat the current champion before it replaces it:
 
-1. **Self-play.** The champion (network + search) plays thousands of four-player games
-   against itself, recording every position.
-2. **Labelling.** Each position gets a training target that blends who actually won the
-   game (25%) with what the champion's one-turn-lookahead search thinks the position is
-   worth (75%). The search's estimate is far less noisy than a single game's result, so
-   the network learns to predict what its own search would conclude.
-3. **Training.** A new network starts from the champion's weights and is trained on
-   those positions. Snapshots are saved along the way as candidates.
+1. **Self-play.** The champion (network + search) plays 200,000 four-player games
+   against itself, recording every position. A C++ copy of the rules and the search makes
+   this practical; it is checked against the TypeScript version the page runs.
+2. **Labelling.** Each position gets a training target that blends the champion's own
+   one-turn-lookahead estimates from there to the end of the game with who actually won
+   (a TD(λ) return, λ = 0.9).
+3. **Training.** New networks are trained on those positions and the previous rounds',
+   some continuing from the champion's weights and some from random weights.
 4. **Head-to-head.** Each candidate plays the champion at the same table: two seats
    each, on identical dice, then again with seats swapped. This cancels out seat and
    dice luck.
-5. **Promotion.** A candidate replaces the champion only if it wins by a statistically
-   significant margin. Small edges are settled with a sequential test (SPRT) that keeps
-   playing until it can tell a real gain of ~2.5 points from noise. Most candidates fail,
-   and that is the point: lucky streaks don't get promoted.
+5. **Promotion.** The best candidate then plays a separate match of 20,000 games on
+   fresh dice, and replaces the champion only if it is clearly above 50%. Most candidates
+   fail, and that is the point: lucky streaks don't get promoted.
 6. **Repeat** with the new champion generating the next round of games.
 
-**Does the loop work on its own?** The live network was not grown by this exact loop
-alone; it came out of a longer path of earlier experiments (see `BENCHMARKS.md`). So
-the loop was also run from scratch, starting from a randomly initialised network with
-no other data. Twelve promotions in about 31 hours took it from random play to a strong
-bot; it then stopped improving (four failed attempts in a row). That from-scratch
-champion still lost to the then-live network (td1), 46% to 54%. What finally beat td1 was
-one more turn of the loop on td1 itself: 2,000 games played by the full live bot
-(rollout tie-break included), added to td1's earlier training data. The resulting network,
-td2, won two independent tests against td1 (52.3%, then 53.6% with the full live search)
-and is the one playing now.
+**How the live network came about.** td1 came out of a long path of smaller experiments
+(see `BENCHMARKS.md`), and td2 was one more step on it, only about half a point to a point
+stronger. The live network, td3, comes from the loop above: it started from games played
+by td2, won three further promotions, and its weights were trained from a random start on
+600,000 games. With the full live search it
+wins 59.9% ± 0.9 against td2 over 10,000 games.
+
+An earlier version of the loop, with far fewer games per round, was also run from a
+randomly initialised network with no other data. Twelve promotions in about 31 hours took
+it from random play to a strong bot, but it then stopped improving and still lost to td1,
+46% to 54%.
 
 Changes to the search itself (beam width, depth, the rollout tie-break) go through the
-same head-to-head gate. The final judge is a human: the current champion beat its author
-15 games in a row.
+same head-to-head gate. The final judge is a human: an earlier champion, td1, beat
+the author 15 games in a row.
 
 ## Running it
 
@@ -69,22 +69,23 @@ npm run build    # production build
 npm test         # engine, AI and UI tests (vitest)
 ```
 
-One round of the arms-race loop (each script's header has the details). To start
-from scratch instead of the live net, create a random network with
-`npx tsx scripts/init-value-net.ts champ_0.json` and point the steps below at it
-(`INIT_WEIGHTS=champ_0.json` for training).
+One round of the arms-race loop, with the native tools (options in the header of
+`scripts/native/pc.cpp`; `-mcpu=apple-m1` is for Apple silicon):
 
 ```bash
-# 1. self-play games with the live bot (run several shards in parallel)
-npx tsx scripts/generate-search-selfplay-data.ts 500 1 scripts/data/round/s1.ndjson
-# 2. add search-value labels
-npx tsx scripts/label-search-values.ts scripts/data/round/s1.ndjson scripts/data/round_v/s1.ndjson src/ai/value-net-weights.json
-# 3. train a candidate (64 hidden units, 2 epochs, lr 0.01), warm-started from the live net
-LABEL_MIX=0.75 SNAPSHOT_DIR=scripts/data/snaps SNAPSHOTS_PER_EPOCH=4 OUTPUT_PATH=candidate.json \
-  npx tsx scripts/train-value-net.ts scripts/data/round_v 64 2 0.01
-# 4. candidate vs champion, same table, seats swapped
-npx tsx scripts/benchmark-h2h.ts 96 1500000000 candidate.json src/ai/value-net-weights.json
+mkdir -p scripts/data
+clang++ -std=c++17 -O3 -mcpu=apple-m1 scripts/native/pc.cpp -o scripts/data/pc
+# 1. 50,000 self-play games by the live network, with labels
+scripts/data/pc gen src/ai/value-net-weights.json:n=0 50000 1 scripts/data/games.bin
+# 2. train a 256x32 candidate from random weights: 3 epochs, lr 0.002, lambda 0.9
+scripts/data/pc train scripts/data/candidate.json new 256 32 3 0.002 0.9 scripts/data/games.bin
+# 3. candidate vs live, same table, seats swapped, up to 10,000 pairs of games
+scripts/data/pc h2h scripts/data/candidate.json src/ai/value-net-weights.json 10000 3000000000
 ```
+
+The older TypeScript pipeline (`generate-search-selfplay-data.ts`,
+`label-search-values.ts`, `train-value-net.ts`) trains 326-input networks and is what
+produced td1 and td2.
 
 `scripts/benchmark-vs-random.ts` measures the live bot against three random
 bots, and `scripts/analyse-game-logs.ts` replays games recorded in the browser
@@ -154,6 +155,7 @@ src/engine/   pure rules engine (board geometry, move generation, turn/dice flow
 src/ai/       value network (features, MLP, weights) and the expectimax search
 src/ui/       board layout/rendering and the browser app
 scripts/      the arms-race loop: self-play, labelling, training, benchmarks
+              (scripts/native/ is the fast C++ copy)
 ```
 
 The engine is pure and immutable (`GameState` in, new `GameState` out), which
@@ -162,9 +164,10 @@ cheap clone without touching the real game state.
 
 ### The AI
 
-- `src/ai/features.ts` encodes a position from one colour's point of view
-  (326 features); `src/ai/mlp.ts` is the small network that turns them into a
-  win probability; `src/ai/value-net-weights.json` holds the live weights.
+- `src/ai/net-eval.ts` turns a position, from one colour's point of view, into the
+  network's 646 inputs and a win probability; `src/ai/value-net-weights.json` holds the
+  live weights. `src/ai/features.ts` and `src/ai/mlp.ts` are the plain 326-input version
+  used by the older training scripts.
 - `src/ai/expectimax.ts` is the search described above, and
   `LIVE_EXPECTIMAX_CONFIG` is exactly what the browser bot plays.
 

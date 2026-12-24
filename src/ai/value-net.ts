@@ -1,6 +1,6 @@
 import type { Color, GameState } from '../engine/types';
-import { encodeState } from './features';
-import { forward, type Mlp } from './mlp';
+import type { Mlp } from './mlp';
+import { makeNetEval } from './net-eval';
 import weights from './value-net-weights.json';
 
 const mlp = weights as Mlp;
@@ -13,7 +13,7 @@ export type ValueFn = (state: GameState, color: Color) => number;
  *  `fs` import here breaks the Vite browser bundle even if unused at
  *  runtime (readFileSync-based). */
 export function makeValueFn(net: Mlp): ValueFn {
-  return (state, color) => forward(net, encodeState(state, color));
+  return makeNetEval(net);
 }
 
 /** P(color wins) in [0, 1], estimated by the live value network

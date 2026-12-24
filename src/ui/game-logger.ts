@@ -26,7 +26,7 @@ export interface GameRecord {
 
 /** Name of the live bot, shown on the page and in the game logs. Change it
  *  whenever the network or the search changes. */
-export const BOT_VERSION = 'td2';
+export const BOT_VERSION = 'td3';
 export const LIVE_BOT_LABEL = `${BOT_VERSION} + beam-6 2-ply expectimax + rollouts(n42,s4,eps0.01)`;
 const ENABLED_KEY = 'parcheesi-game-logging';
 const STORE_KEY = 'parcheesi-game-logs';
